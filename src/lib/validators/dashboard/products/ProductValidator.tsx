@@ -39,7 +39,7 @@ export const ProductSchema = z.object({
   shortDesc: z.string().trim().max(300).optional().nullable(),
   longDesc: z.string().trim().max(10000).optional().nullable(),
 
-  categoryId: z.string().uuid("Invalid categoryId"),
+  categoryId: z.string().uuid("Select a category."),
 
   status: ProductStatusSchema.optional(),
 }).superRefine((product, context) => {

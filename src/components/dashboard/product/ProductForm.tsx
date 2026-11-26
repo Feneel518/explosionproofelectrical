@@ -5,7 +5,6 @@ import { useRouter } from "nextjs-toploader/app";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -13,13 +12,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import FormLayout from "../global/FormLayout";
 import {
   Form,
@@ -30,17 +22,9 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui/form";
-import { useForm } from "react-hook-form";
-import {
-  CustomerSchema,
-  CustomerSchemaRequest,
-} from "@/lib/validators/dashboard/customers/CustomerValidator";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Separator } from "@/components/ui/separator";
 import { toast } from "sonner";
-import { createCustomerAction } from "@/lib/actions/dashboard/customers/CreateCustomer";
-import { updateCustomerAction } from "@/lib/actions/dashboard/customers/UpdateCustomer";
-import { Spinner } from "@/components/ui/spinner";
 import LoadingButton from "../global/LoadingButton";
 import {
   ProductSchema,
@@ -54,9 +38,12 @@ import { createProductAction } from "@/lib/actions/dashboard/products/CreateProd
 import { updateProductAction } from "@/lib/actions/dashboard/products/updateProductAction";
 import SimilarProductNames from "./SimilarProductNames";
 
+function productSlugFromName(name: string) {
+  return normalizeSlug(name).replace(/^-|-$/g, "");
+}
+
 export default function ProductForm({
   mode,
-  customerId,
   initial,
   categories,
 }: {
@@ -70,13 +57,14 @@ export default function ProductForm({
   const [pending, start] = React.useTransition();
 
   const [error, setError] = React.useState<string | null>(null);
+  const initialName = initial?.name ?? "FLP/WP ";
 
   const form = useForm<ProductSchemaRequest>({
-    resolver: zodResolver(ProductSchema) as any,
+    resolver: zodResolver(ProductSchema),
     defaultValues: {
       id: initial?.id ?? undefined,
-      name: initial?.name ?? "FLP/WP ",
-      slug: initial?.slug ?? "",
+      name: initialName,
+      slug: mode === "create" ? productSlugFromName(initialName) : initial?.slug ?? "",
       zones: initial?.zones ?? [],
       status: initial?.status ?? "ACTIVE",
       flpType: initial?.flpType ?? "",
@@ -95,11 +83,10 @@ export default function ProductForm({
     },
   });
 
-  const productName = form.watch("name");
-  const categoryId = form.watch("categoryId");
-  React.useEffect(() => {
-    if (mode === "create") form.setValue("slug", normalizeSlug(productName));
-  }, [form, mode, productName]);
+  const [productName, categoryId] = useWatch({
+    control: form.control,
+    name: ["name", "categoryId"],
+  });
 
   React.useEffect(() => {
     const el = firstInputRef.current;
@@ -127,8 +114,6 @@ export default function ProductForm({
       router.push("/dashboard/products");
       router.refresh();
     });
-
-
   };
 
   return (
@@ -152,7 +137,7 @@ export default function ProductForm({
           <Button
             type="submit"
             form="product-form"
-            disabled={pending || !form.formState.isValid}>
+            disabled={pending}>
             {pending ? (
               <LoadingButton></LoadingButton>
             ) : mode === "create" ? (
@@ -164,7 +149,7 @@ export default function ProductForm({
         </div>
       }>
       {error ? (
-        <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
+        <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
           {error}
         </div>
       ) : null}
@@ -172,7 +157,10 @@ export default function ProductForm({
       <Form {...form}>
         <form
           id="product-form"
-          onSubmit={form.handleSubmit(onSubmit)}
+          onSubmit={form.handleSubmit(onSubmit, () => {
+            setError(null);
+            toast.error("Check the highlighted fields and try again.");
+          })}
           className="space-y-5">
           {/* SECTION: Company */}
           <div className="grid md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 ">
@@ -187,7 +175,18 @@ export default function ProductForm({
                     <Input
                       placeholder="FLP/WP Well Glass"
                       {...field}
-                      ref={firstInputRef}
+                      ref={(input) => {
+                        firstInputRef.current = input;
+                        field.ref(input);
+                      }}
+                      onChange={(event) => {
+                        field.onChange(event);
+                        if (mode === "create") {
+                          form.setValue("slug", productSlugFromName(event.target.value), {
+                            shouldValidate: form.formState.isSubmitted,
+                          });
+                        }
+                      }}
                     />
                   </FormControl>
                   <FormMessage />
@@ -222,7 +221,7 @@ export default function ProductForm({
               </div>
             ) : null}
 
-            {[
+            {([
               { name: "certificationMarking", label: "Exact approved Ex marking", placeholder: "Copy the full marking from the certificate" },
               { name: "certificationReference", label: "Certificate reference and revision", placeholder: "Certificate number, revision and document reference" },
               {
@@ -260,16 +259,16 @@ export default function ProductForm({
                 label: "HSN Code",
                 placeholder: "85372000",
               },
-            ].map((item) => (
+            ] as const).map((item) => (
               <FormField
                 key={item.name}
                 control={form.control}
-                name={item.name as any}
+                name={item.name}
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>{item.label}</FormLabel>
                     <FormControl>
-                      <Input {...field} placeholder={item.placeholder} />
+                      <Input {...field} value={field.value ?? ""} placeholder={item.placeholder} />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -286,9 +285,9 @@ export default function ProductForm({
                   <FormLabel>Category</FormLabel>
                   <Select
                     onValueChange={field.onChange}
-                    defaultValue={field.value}>
+                    value={field.value}>
                     <FormControl>
-                      <SelectTrigger className="w-full">
+                      <SelectTrigger className="w-full" ref={field.ref} onBlur={field.onBlur}>
                         <SelectValue placeholder="Select category" />
                       </SelectTrigger>
                     </FormControl>

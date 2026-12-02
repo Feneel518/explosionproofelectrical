@@ -4,6 +4,76 @@ const { load } = require('./test-loader.cjs');
 const user = { id: '11111111-1111-4111-8111-111111111111', email: 'feneelp@gmail.com', emailVerified: true };
 const auth = { requireAuth: async () => ({ user }) };
 const permissions = { requirePermission: async () => ({ user }) };
+
+test('stopping and starting product serials controls generation and invoice requirements', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const product = { id: 'product', name: 'Fixture fitting', serialPrefix: 'FIT', serialTrackingEnabled: true, _count: { serials: 1 } };
+  const serial = { id: '22222222-2222-4222-8222-222222222222', productId: product.id, status: 'AVAILABLE', serialNumber: 'EXEC-FIT-26-00001' };
+  const invoice = { id: 'invoice', status: 'DRAFT', invoiceNo: 17, invoiceFy: 'FY2026-27', draftVersion: 1, draftData: { header: {}, items: [
+    { id: 'item', title: product.name, productId: product.id, qty: 1, unitPrice: 100, selectedSerialIds: [serial.id] },
+  ] } };
+  let issuedDraft;
+  let issuedItem;
+  let lastNumber = 1;
+  let generatedSerials = [];
+  const tx = {
+    invoice: { update: async ({ data }) => { if (data.draftData) issuedDraft = data.draftData; } },
+    product: {
+      findMany: async ({ where }) => where.id.in.includes(product.id) && product.serialTrackingEnabled === where.serialTrackingEnabled ? [product] : [],
+      findUnique: async () => product,
+      findFirst: async () => null,
+      update: async ({ data }) => { Object.assign(product, data); },
+      updateMany: async ({ where, data }) => {
+        assert.deepEqual(where, { id: product.id, deletedAt: null, status: 'ACTIVE' });
+        assert.deepEqual(Object.keys(data), ['serialTrackingEnabled']);
+        Object.assign(product, data);
+        return { count: 1 };
+      },
+    },
+    stockLedger: { findMany: async () => [] },
+    productMedia: { deleteMany: async () => {} },
+    invoicePackageItem: { deleteMany: async () => {} },
+    invoicePackage: { deleteMany: async () => {} },
+    invoiceItem: { findMany: async () => [], deleteMany: async () => {}, create: async ({ data }) => { issuedItem = data; return { id: 'issued-item' }; } },
+    productSerial: {
+      findMany: async () => [serial],
+      updateMany: async ({ data }) => { Object.assign(serial, data); return { count: 1 }; },
+      createMany: async ({ data }) => { generatedSerials = data; },
+    },
+    productSerialCounter: { upsert: async ({ update }) => ({ lastNumber: lastNumber += update.lastNumber.increment }) },
+  };
+  const prisma = { ...tx, invoice: { findUnique: async () => invoice }, $transaction: async (operation) => operation(tx) };
+  const mocks = {
+    '@/lib/check/permissions': permissions, '@/lib/prisma/db': { prisma },
+    '@/lib/prisma/withSerializableRetry': { withSerializableRetry: async (operation) => operation(tx) },
+    'next/cache': { revalidatePath: () => {} },
+  };
+  const { finalizeInvoiceAction } = load('src/lib/actions/dashboard/sales/invoice/finalizeInvoiceAction', mocks);
+  const { setProductSerialTrackingAction } = load('src/lib/actions/dashboard/serial/setProductSerialTrackingAction', mocks);
+  const { generateProductSerialsAction } = load('src/lib/actions/dashboard/serial/generateProductSerialsAction', mocks);
+  const batch = { productId: product.id, prefix: product.serialPrefix, year: 2026, quantity: 1 };
+
+  assert.equal((await setProductSerialTrackingAction(product.id, false)).ok, true);
+  assert.equal((await generateProductSerialsAction(batch)).ok, false);
+  assert.equal(lastNumber, 1);
+  const stopped = await finalizeInvoiceAction(invoice.id);
+  assert.equal(stopped.ok, true, stopped.message);
+  assert.equal(issuedItem.serialNumber, null);
+  assert.deepEqual(issuedDraft.items[0].selectedSerialIds, []);
+  assert.equal(serial.status, 'AVAILABLE');
+
+  assert.equal((await setProductSerialTrackingAction(product.id, true)).ok, true);
+  assert.equal((await generateProductSerialsAction(batch)).ok, true);
+  assert.equal(generatedSerials[0].serialNumber, 'EXEC-FIT-26-00002');
+  invoice.draftData.items[0].selectedSerialIds = [];
+  assert.match((await finalizeInvoiceAction(invoice.id)).message, /requires exactly 1 serial number/);
+  invoice.draftData.items[0].selectedSerialIds = [serial.id];
+  const started = await finalizeInvoiceAction(invoice.id);
+  assert.equal(started.ok, true, started.message);
+  assert.equal(issuedItem.serialNumber, serial.serialNumber);
+  assert.equal(serial.status, 'INVOICED');
+});
+
 function meetTwo() {
   let count = 0, release;
   const ready = new Promise(resolve => { release = resolve; });

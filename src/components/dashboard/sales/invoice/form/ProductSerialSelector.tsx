@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { Check, Loader2 } from "lucide-react";
+import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -18,8 +19,6 @@ import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { getAvailableProductSerialsAction } from "@/lib/actions/dashboard/serial/getAvailableProductSerialsAction";
 
-type SerialOption = { id: string; serialNumber: string; year: number; sequence: number };
-
 type Props = {
   productId: string | null | undefined;
   quantity: number;
@@ -30,10 +29,7 @@ type Props = {
 
 export default function ProductSerialSelector({ productId, quantity, value, onChange, disabled }: Props) {
   const [open, setOpen] = React.useState(false);
-  const [loading, setLoading] = React.useState(false);
-  const [trackingEnabled, setTrackingEnabled] = React.useState<boolean | null>(null);
-  const [productName, setProductName] = React.useState("");
-  const [options, setOptions] = React.useState<SerialOption[]>([]);
+  const [availability, setAvailability] = React.useState<Awaited<ReturnType<typeof getAvailableProductSerialsAction>>>();
   const [pending, setPending] = React.useState<string[]>(value ?? []);
   const [search, setSearch] = React.useState("");
   const safeQty = Math.max(0, Math.trunc(Number(quantity || 0)));
@@ -41,24 +37,23 @@ export default function ProductSerialSelector({ productId, quantity, value, onCh
   React.useEffect(() => {
     if (!open || !productId) return;
     let cancelled = false;
-    setLoading(true);
-    setPending(value ?? []);
-    getAvailableProductSerialsAction(productId)
-      .then((result) => {
-        if (cancelled) return;
-        if (!result.ok) {
-          setTrackingEnabled(null);
-          setOptions([]);
-          return;
-        }
-        setProductName(result.productName);
-        setTrackingEnabled(result.trackingEnabled);
-        setOptions(result.serials);
-      })
-      .finally(() => { if (!cancelled) setLoading(false); });
+    getAvailableProductSerialsAction(productId).then(
+      (result) => { if (!cancelled) setAvailability(result); },
+      () => { if (!cancelled) setAvailability({ ok: false, message: "Could not load product serial numbers." }); },
+    );
     return () => { cancelled = true; };
-  }, [open, productId, value]);
+  }, [open, productId]);
 
+  function onOpenChange(next: boolean) {
+    if (next) {
+      setAvailability(undefined);
+      setPending(value);
+      setSearch("");
+    }
+    setOpen(next);
+  }
+
+  const options = availability?.ok ? availability.serials : [];
   const optionById = new Map(options.map((option) => [option.id, option]));
   const selectedLabels = (value ?? []).map((id) => optionById.get(id)?.serialNumber).filter(Boolean);
   const filtered = options.filter((option) => option.serialNumber.toLowerCase().includes(search.trim().toLowerCase()));
@@ -72,7 +67,7 @@ export default function ProductSerialSelector({ productId, quantity, value, onCh
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogTrigger asChild>
         <Button type="button" variant="outline" className="h-auto min-h-9 w-full justify-start whitespace-normal text-left font-normal" disabled={disabled || !productId || safeQty < 1}>
           {value?.length ? `${value.length} of ${safeQty} serials selected` : "Select pending serials"}
@@ -81,12 +76,18 @@ export default function ProductSerialSelector({ productId, quantity, value, onCh
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Select serial numbers</DialogTitle>
-          <DialogDescription>Select exactly {safeQty} available serials for {productName || "this product"}.</DialogDescription>
+          <DialogDescription>
+            {availability?.ok && availability.trackingEnabled
+              ? `Select ${safeQty} available serials for ${availability.productName}.`
+              : "Check serial tracking for this product."}
+          </DialogDescription>
         </DialogHeader>
-        {loading ? (
+        {!availability ? (
           <div className="flex items-center justify-center gap-2 py-12 text-muted-foreground"><Loader2 className="size-4 animate-spin" /> Loading available serials...</div>
-        ) : trackingEnabled === false ? (
-          <div className="rounded-md border p-5 text-sm text-muted-foreground">Serial tracking is not enabled for this product. Generate its first range from the Serial Numbers page.</div>
+        ) : !availability.ok ? (
+          <div role="alert" className="rounded-md border p-5 text-sm text-muted-foreground">{availability.message}</div>
+        ) : !availability.trackingEnabled ? (
+          <div className="rounded-md border p-5 text-sm text-muted-foreground">Serial tracking is off for this product. You can finalize the invoice without serial numbers.</div>
         ) : (
           <div className="space-y-3">
             <div className="flex gap-2">
@@ -112,8 +113,13 @@ export default function ProductSerialSelector({ productId, quantity, value, onCh
           </div>
         )}
         <DialogFooter>
-          <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
-          <Button type="button" onClick={() => { onChange(pending); setOpen(false); }} disabled={trackingEnabled === true && pending.length !== safeQty}>Use selected serials</Button>
+          <Button asChild variant="link">
+            <Link href="/dashboard/serial" target="_blank" rel="noopener noreferrer">Manage serial tracking</Link>
+          </Button>
+          <Button type="button" variant="outline" onClick={() => setOpen(false)}>Close</Button>
+          {availability?.ok && availability.trackingEnabled && (
+            <Button type="button" onClick={() => { onChange(pending); setOpen(false); }} disabled={pending.length !== safeQty}>Use selected serials</Button>
+          )}
         </DialogFooter>
       </DialogContent>
       {selectedLabels.length ? <div className="mt-1 text-xs text-muted-foreground">{selectedLabels.join(", ")}</div> : null}

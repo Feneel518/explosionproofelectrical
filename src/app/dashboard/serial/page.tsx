@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatFinancialDocumentNumber } from "@/lib/helpers/globalHelpers/financialYear";
+import { hasPermission } from "@/lib/check/permissionPolicy";
 import { prisma } from "@/lib/prisma/db";
 import { catalogProductName } from "@/lib/products/catalogNames";
 
@@ -17,7 +18,7 @@ type SerialPageProps = {
 };
 
 export default async function SerialPage({ searchParams }: SerialPageProps) {
-  await requirePermission("master.read");
+  const { user } = await requirePermission("master.read");
   const currentYear = new Date().getFullYear();
   const params = await searchParams;
   const searchValue = Array.isArray(params.search)
@@ -33,6 +34,7 @@ export default async function SerialPage({ searchParams }: SerialPageProps) {
         name: true,
         displayName: true,
         serialPrefix: true,
+        serialTrackingEnabled: true,
         serialCounters: {
           where: { year: currentYear },
           select: { lastNumber: true },
@@ -103,6 +105,7 @@ export default async function SerialPage({ searchParams }: SerialPageProps) {
     id: product.id,
     name: catalogProductName(product),
     serialPrefix: product.serialPrefix,
+    trackingEnabled: product.serialTrackingEnabled,
     lastNumber: product.serialCounters[0]?.lastNumber ?? 0,
   }));
 
@@ -118,7 +121,7 @@ export default async function SerialPage({ searchParams }: SerialPageProps) {
         <Card><CardHeader className="pb-2"><CardTitle className="text-sm font-medium">Invoiced</CardTitle></CardHeader><CardContent className="text-2xl font-semibold">{invoicedCount}</CardContent></Card>
       </div>
 
-      <SerialGenerator products={productOptions} />
+      <SerialGenerator products={productOptions} canManageTracking={hasPermission(user, "production.write")} />
 
       <Card>
         <CardHeader className="space-y-4">

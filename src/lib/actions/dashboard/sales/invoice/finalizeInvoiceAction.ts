@@ -100,7 +100,6 @@ export const finalizeInvoiceAction = async (id: string) => {
         selectedSerialIds: Array.isArray(it.selectedSerialIds)
           ? Array.from(new Set(it.selectedSerialIds.filter(Boolean)))
           : [],
-        resolvedSerialNumbers: [] as string[],
         productPicture: Array.isArray(it.productPicture)
           ? it.productPicture
           : [],
@@ -121,7 +120,6 @@ export const finalizeInvoiceAction = async (id: string) => {
 
     await withSerializableRetry(async (tx) => {
       await tx.invoice.update({ where: { id, status: "DRAFT", draftVersion: invoice.draftVersion }, data: { status: "FINALIZED" } });
-      for (const item of preparedItems) item.resolvedSerialNumbers = [];
       if (invoice.salesOrderId) {
         const linkedOrder = await tx.salesOrder.findUnique({
           where: { id: invoice.salesOrderId },
@@ -220,9 +218,7 @@ export const finalizeInvoiceAction = async (id: string) => {
       const trackedProductById = new Map(
         trackedProducts.map((product) => [product.id, product]),
       );
-      const everySelectedSerialId: string[] = [];
-
-      for (const item of preparedItems) {
+      const invoiceItems = preparedItems.map((item) => {
         const trackedProduct = item.productId
           ? trackedProductById.get(item.productId)
           : null;
@@ -232,12 +228,14 @@ export const finalizeInvoiceAction = async (id: string) => {
             `${trackedProduct.name} requires exactly ${item.qty} serial number${item.qty === 1 ? "" : "s"}`,
           );
         }
-        if (!trackedProduct && item.selectedSerialIds.length > 0) {
-          throw new Error(`Serial tracking is not enabled for ${item.title}`);
-        }
-        everySelectedSerialId.push(...item.selectedSerialIds);
-      }
+        return {
+          ...item,
+          selectedSerialIds: trackedProduct ? item.selectedSerialIds : [],
+          resolvedSerialNumbers: [] as string[],
+        };
+      });
 
+      const everySelectedSerialId = invoiceItems.flatMap((item) => item.selectedSerialIds);
       if (new Set(everySelectedSerialId).size !== everySelectedSerialId.length) {
         throw new Error("The same serial number cannot be used on multiple invoice items");
       }
@@ -257,7 +255,7 @@ export const finalizeInvoiceAction = async (id: string) => {
         selectedSerialRows.map((serial) => [serial.id, serial]),
       );
 
-      for (const item of preparedItems) {
+      for (const item of invoiceItems) {
         item.resolvedSerialNumbers = item.selectedSerialIds.map((serialId) => {
           const serial = selectedSerialById.get(serialId);
           if (!serial) throw new Error("A selected serial number no longer exists");
@@ -435,7 +433,13 @@ export const finalizeInvoiceAction = async (id: string) => {
 
           customerSnapshot,
           gstMode: draft.header.gstMode,
-          draftData: draft,
+          draftData: {
+            ...draft,
+            items: draft.items.map((item, index) => ({
+              ...item,
+              selectedSerialIds: invoiceItems[index].selectedSerialIds,
+            })),
+          },
           discountTotal: draft.header.discountTotal,
           subtotal: draft.header.subtotal,
           taxableTotal: toNumber(draft.header.taxableTotal, 0),
@@ -469,7 +473,7 @@ export const finalizeInvoiceAction = async (id: string) => {
       const invoiceItemIdBySalesOrderItemId = new Map<string, string>();
       const invoiceItemIdByDraftItemId = new Map<string, string>();
 
-      for (const item of preparedItems) {
+      for (const item of invoiceItems) {
         const createdInvoiceItem = await tx.invoiceItem.create({
           data: {
             invoiceId: id,

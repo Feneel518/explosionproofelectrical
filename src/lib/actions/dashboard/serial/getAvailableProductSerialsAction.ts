@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma/db";
 import { catalogProductName } from "@/lib/products/catalogNames";
 
 export async function getAvailableProductSerialsAction(productId: string) {
-  await requirePermission("production.read");
+  await requirePermission("accounts.write");
 
   if (!productId) {
     return { ok: false as const, message: "Product is required" };
@@ -34,6 +34,6 @@ export async function getAvailableProductSerialsAction(productId: string) {
     productName: catalogProductName(product),
     trackingEnabled: product.serialTrackingEnabled,
     prefix: product.serialPrefix,
-    serials: product.serials,
+    serials: product.serialTrackingEnabled ? product.serials : [],
   };
 }

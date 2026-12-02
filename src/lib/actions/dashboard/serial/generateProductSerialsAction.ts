@@ -49,7 +49,7 @@ export async function generateProductSerialsAction(
     const result = await prisma.$transaction(
       async (tx) => {
         const product = await tx.product.findUnique({
-          where: { id: productId },
+          where: { id: productId, deletedAt: null, status: "ACTIVE" },
           select: {
             id: true,
             name: true,
@@ -61,6 +61,7 @@ export async function generateProductSerialsAction(
         });
 
         if (!product) throw new Error("Product not found");
+        if (!product.serialTrackingEnabled) throw new Error("Start serial tracking for this product before generating serials.");
         if (
           product._count.serials > 0 &&
           product.serialPrefix &&
@@ -81,7 +82,7 @@ export async function generateProductSerialsAction(
 
         await tx.product.update({
           where: { id: productId },
-          data: { serialPrefix: prefix, serialTrackingEnabled: true },
+          data: { serialPrefix: prefix },
         });
 
         const counter = await tx.productSerialCounter.upsert({

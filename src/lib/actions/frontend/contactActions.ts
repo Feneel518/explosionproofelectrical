@@ -6,23 +6,28 @@ import { acceptWebsiteEnquiry } from "@/lib/enquiries/accept";
 import { consumeSubmissionLimit, SubmissionLimitError } from "@/lib/security/submissionLimit";
 import { dispatchEmailOutbox } from "@/lib/email/outbox";
 import { renderEmailInfoTable, renderThemedEmailLayout } from "@/lib/email/themeTemplate";
+import { WEBSITE_SUBSCRIBER_SOURCE } from "@/lib/marketing/subscriberAudience";
 
-const newsletterSchema = z.object({ name: z.string().trim().min(2).max(160), email: z.email().trim().toLowerCase().max(254), companyName: z.string().trim().min(2).max(200) });
+const newsletterSchema = z.object({ name: z.string().trim().min(2).max(160).optional(), email: z.string().trim().toLowerCase().pipe(z.email().max(254)), companyName: z.string().trim().min(2).max(200).optional() });
 const enquirySchema = z.object({ productName: z.string().trim().max(160).optional(), name: z.string().trim().min(2).max(160), email: z.email().trim().toLowerCase().max(254), phone: z.string().trim().min(7).max(40), companyName: z.string().trim().max(200).optional(), message: z.string().trim().min(5).max(10000) });
 
-export async function submitNewsletterLeadAction(input: { name: string; email: string; companyName: string }) {
+export async function submitNewsletterLeadAction(input: z.input<typeof newsletterSchema>) {
   const parsed = newsletterSchema.safeParse(input);
-  if (!parsed.success) return { ok: false as const, message: "Please enter a name, valid email and company name." };
+  if (!parsed.success) return { ok: false as const, message: "Check the email address and any other details you entered." };
   const data = parsed.data;
   try {
     const requestHeaders = await headers();
     await consumeSubmissionLimit("newsletter-ip", requestHeaders.get("x-vercel-forwarded-for") || requestHeaders.get("x-real-ip") || requestHeaders.get("x-forwarded-for")?.split(",")[0] || "unknown", 10, 3600);
     await consumeSubmissionLimit("newsletter-email", data.email, 3, 3600);
     const mail = await prisma.$transaction(async tx => {
-      await tx.newsletterSubscriber.upsert({ where: { email: data.email }, create: { email: data.email, name: data.name, source: "FOOTER_FORM" }, update: { name: data.name, status: "SUBSCRIBED", source: "FOOTER_FORM", unsubscribedAt: null } });
+      await tx.newsletterSubscriber.upsert({ where: { email: data.email }, create: { email: data.email, name: data.name, source: WEBSITE_SUBSCRIBER_SOURCE }, update: { name: data.name, status: "SUBSCRIBED", source: WEBSITE_SUBSCRIBER_SOURCE, unsubscribedAt: null } });
       return tx.emailOutbox.upsert({ where: { deduplicationKey: `newsletter:${data.email}:${new Date().toISOString().slice(0, 10)}` }, update: {}, create: {
         deduplicationKey: `newsletter:${data.email}:${new Date().toISOString().slice(0, 10)}`, recipient: process.env.SALES_NOTIFICATION_EMAIL || "sales1.exec@gmail.com", replyTo: data.email,
-        subject: "New website subscriber", html: renderThemedEmailLayout({ title: "New website subscriber", bodyHtml: renderEmailInfoTable([{ label: "Name", value: data.name }, { label: "Email", value: data.email }, { label: "Company", value: data.companyName }]) }),
+        subject: "New website subscriber", html: renderThemedEmailLayout({ title: "New website subscriber", bodyHtml: renderEmailInfoTable([
+          { label: "Email", value: data.email },
+          ...(data.name ? [{ label: "Name", value: data.name }] : []),
+          ...(data.companyName ? [{ label: "Company", value: data.companyName }] : []),
+        ]) }),
       } });
     });
     await dispatchEmailOutbox(mail.id).catch(() => undefined);

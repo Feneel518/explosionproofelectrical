@@ -74,6 +74,16 @@
 .footerContact p, .footerContact a { margin: 0; font-size: 15px; line-height: 1.6; color: var(--on-ink); overflow-wrap: anywhere; }
 .footerContact a:hover { color: var(--accent); }
 .wordmark { margin: clamp(40px, 6vw, 80px) auto 0; max-width: var(--max); font-size: clamp(120px, 27vw, 420px); font-weight: 650; line-height: .78; letter-spacing: -.075em; text-align: center; color: transparent; background: linear-gradient(180deg, #11405e 0%, #062234 92%); -webkit-background-clip: text; background-clip: text; user-select: none; }
+.newsletter { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 18px 28px; max-width: var(--max); border-block: 1px solid rgba(233, 242, 249, .22); padding: 24px 0; margin: 32px auto; }
+.newsletter h2 { margin: 0 0 5px; font-size: 17px; font-weight: 700; }
+.newsletter p { margin: 0; font-size: 13px; line-height: 1.6; }
+.newsletter form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; width: min(100%, 380px); }
+.newsletter input, .newsletter button { min-height: 44px; padding: 8px 12px; border: 1px solid currentColor; font: inherit; font-size: 13px; }
+.newsletter input { min-width: 0; background: transparent; }
+.newsletter input::placeholder { color: currentColor; opacity: .75; }
+.newsletter button { color: #fff; background: #145bab; border-color: #145bab; font-weight: 700; cursor: pointer; }
+.newsletter button:disabled { opacity: .65; cursor: wait; }
+.newsletter form p { grid-column: 1 / -1; }
 .footerBottom { display: flex; justify-content: space-between; gap: 20px; max-width: var(--max); margin: 24px auto 0; font: 500 11px var(--font-site-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--on-ink-muted); }
 .footerBottom a:hover { color: var(--on-ink); }
 

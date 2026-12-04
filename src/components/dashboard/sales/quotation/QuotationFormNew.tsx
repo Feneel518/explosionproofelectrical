@@ -58,9 +58,9 @@ import {
 import { useRouter } from "nextjs-toploader/app";
 import React, { FC, useMemo } from "react";
 import { useFieldArray, useForm } from "react-hook-form";
-import CustomerForm from "../../customer/CustomerForm";
+import { CreateCustomerModal } from "../../customer/CreateCustomerModal";
+import type { CustomerSearchItem } from "@/lib/actions/dashboard/global/searchCustomersForSelect";
 import { CustomerCombobox } from "../../global/CustomerCombobox";
-import { ResponsiveModal } from "../../global/ResponsiveModal";
 import { Calendar } from "@/components/ui/calendar";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -201,13 +201,13 @@ const QuotationFormNew: FC<QuotationFormNewProps> = ({
   }, [form, autosave, quotationId]);
 
   const applyCustomerDefaults = React.useCallback(
-    async (customerId: string) => {
+    async (customerId: string, createdCustomer?: CustomerSearchItem) => {
       setIsApplyingCustomerDefaults(true);
       try {
         const fromList = customerDefaultsById.get(customerId) ?? null;
         const customer =
-          fromList ?? (await getCustomerForSelectById(customerId));
-        if (!customer) return;
+          createdCustomer ?? fromList ?? (await getCustomerForSelectById(customerId));
+        if (!customer || form.getValues("header.customerId") !== customerId) return;
 
         form.setValue("header.clientName", customer.companyName ?? "", {
           shouldDirty: true,
@@ -553,7 +553,7 @@ const QuotationFormNew: FC<QuotationFormNewProps> = ({
     }
   }
 
-  async function handleCustomerChange(customerId: string | null) {
+  async function handleCustomerChange(customerId: string | null, createdCustomer?: CustomerSearchItem) {
     form.setValue("header.customerId", customerId, {
       shouldDirty: true,
       shouldTouch: true,
@@ -565,23 +565,16 @@ const QuotationFormNew: FC<QuotationFormNewProps> = ({
 
     if (!customerId) return;
 
-    await applyCustomerDefaults(customerId);
+    await applyCustomerDefaults(customerId, createdCustomer);
   }
 
   return (
     <div className="space-y-4">
-      {/* Modal to create customer */}
-      <ResponsiveModal
+      <CreateCustomerModal
         onOpenChange={setOpenCreateCustomer}
         open={openCreateCustomer}
-        trigger="">
-        <CustomerForm
-          mode="create"
-          onCreated={(customer) => {
-            void handleCustomerChange(customer.id);
-            setOpenCreateCustomer(false);
-          }}></CustomerForm>
-      </ResponsiveModal>
+        onCreated={(customer) => void handleCustomerChange(customer.id, customer)}
+      />
 
       <div className="flex flex-col w-full items-start justify-between gap-3">
         {/* CTAs to help quotation */}

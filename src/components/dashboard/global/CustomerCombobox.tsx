@@ -301,6 +301,7 @@ export function CustomerCombobox({
             type="button"
             variant="outline"
             role="combobox"
+            aria-label={buttonLabel}
             aria-expanded={open}
             disabled={disabled}
             className="w-full justify-between">

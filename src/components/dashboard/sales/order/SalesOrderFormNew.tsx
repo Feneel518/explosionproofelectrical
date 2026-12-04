@@ -13,6 +13,7 @@ import { toast } from "sonner";
 
 import { finalizeSalesOrderAction } from "@/lib/actions/dashboard/sales/order/finalizeSalesOrderAction";
 import { getPendingQuotationsForCustomerAction } from "@/lib/actions/dashboard/sales/order/getPendingQuotationsForCustomerAction";
+import { getCustomerForSelectById } from "@/lib/actions/dashboard/global/getCustomerForSelectById";
 import { useSalesOrderDraftAutosave } from "@/hooks/use-sales-order-draft-autosave";
 import {
   CustomerSelectItem,
@@ -337,7 +338,7 @@ const SalesOrderFormNew: FC<SalesOrderFormNewProps> = ({
     }
   }
 
-  async function applyCustomerToHeader(customerId: string | null) {
+  async function applyCustomerToHeader(customerId: string | null, createdCustomer?: CustomerSelectItem) {
     const previousCustomerId = form.getValues("header.customerId") ?? null;
     const linkedQuotationId = form.getValues("header.quotationId") ?? "";
     const hasLinkedQuotation = Boolean(linkedQuotationId);
@@ -372,7 +373,8 @@ const SalesOrderFormNew: FC<SalesOrderFormNewProps> = ({
       return;
     }
 
-    const customer = customersMap.get(customerId);
+    const customer = createdCustomer ?? customersMap.get(customerId) ?? await getCustomerForSelectById(customerId);
+    if (form.getValues("header.customerId") !== customerId) return;
 
     if (customer) {
       const name = customer.companyName ?? "";
@@ -712,7 +714,6 @@ const SalesOrderFormNew: FC<SalesOrderFormNewProps> = ({
               <TabsContent value="header" className="mt-4">
                 <SalesOrderHeaderTab
                   form={form}
-                  customers={customers}
                   pendingQuotations={pendingQuotations}
                   loadingQuotations={loadingQuotations}
                   openCreateCustomer={openCreateCustomer}

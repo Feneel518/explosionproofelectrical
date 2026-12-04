@@ -50,6 +50,10 @@ const data: { navMain: NavigationGroup[] } = {
           url: "/dashboard/inbox",
         },
         {
+          title: "Subscriptions & marketing",
+          url: "/dashboard/subscriptions",
+        },
+        {
           title: "Quotations",
           url: "/dashboard/sales/quotations",
         },
@@ -236,7 +240,7 @@ export function AppSidebar({
   const allowed = (url: string) => {
     const area = url.includes("/sales/invoices") || url.includes("/contractors/payouts") || url.includes("/contractors/workers") ? "accounts"
       : url.includes("/purchase/grn") || url.includes("/material-issues") || url.includes("/inventory/") ? "inventory"
-      : url.includes("/sales/") || url.includes("/inbox") || url.includes("/enquiries") ? "sales"
+      : url.includes("/sales/") || url.includes("/inbox") || url.includes("/enquiries") || url.includes("/subscriptions") ? "sales"
       : url.includes("/purchase/") ? "purchase"
       : url.includes("/manufacturing/") || url.includes("/casting-workers") || url.includes("/contractors/entries") || url.includes("/serial") ? "production"
       : url.includes("/website-analytics") ? "analytics" : url.includes("/blog") ? "content" : "master";

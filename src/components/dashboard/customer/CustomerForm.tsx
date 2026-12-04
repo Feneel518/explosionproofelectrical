@@ -5,7 +5,6 @@ import { useRouter } from "nextjs-toploader/app";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -13,13 +12,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import FormLayout from "../global/FormLayout";
 import {
   Form,
@@ -39,8 +31,8 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Separator } from "@/components/ui/separator";
 import { toast } from "sonner";
 import { createCustomerAction } from "@/lib/actions/dashboard/customers/CreateCustomer";
+import type { CustomerSearchItem } from "@/lib/actions/dashboard/global/searchCustomersForSelect";
 import { updateCustomerAction } from "@/lib/actions/dashboard/customers/UpdateCustomer";
-import { Spinner } from "@/components/ui/spinner";
 import LoadingButton from "../global/LoadingButton";
 import {
   gstOptions,
@@ -54,25 +46,19 @@ export default function CustomerForm({
   customerId,
   initial,
   onCreated,
+  onCancel,
+  createAction = createCustomerAction,
 }: {
   mode: "create" | "edit";
   customerId?: string;
   initial?: Partial<CustomerSchemaRequest>;
-  onCreated?: (customer: {
-    id: string;
-    companyName: string;
-    city: string;
-    state: string;
-    gstin: string;
-    companyEmail: string;
-    companyPhone: string;
-  }) => void;
+  onCreated?: (customer: CustomerSearchItem) => void;
+  onCancel?: () => void;
+  createAction?: typeof createCustomerAction;
 }) {
   const router = useRouter();
+  const formId = React.useId();
   const [pending, start] = React.useTransition();
-  const [status, setStatus] = React.useState<CustomerSchemaRequest["status"]>(
-    (initial?.status as any) ?? "ACTIVE",
-  );
   const [error, setError] = React.useState<string | null>(null);
 
   const form = useForm<CustomerSchemaRequest>({
@@ -104,22 +90,31 @@ export default function CustomerForm({
     setError(null);
 
     start(async () => {
-      const res =
-        mode === "create"
-          ? await createCustomerAction(values)
-          : await updateCustomerAction(values);
-
-      if (!res.ok) {
-        setError(res.message);
-        toast.error(res.message);
-        return;
+      try {
+        if (mode === "create") {
+          const result = await createAction(values);
+          if (!result.ok) {
+            setError(result.message);
+            return;
+          }
+          toast.success(result.message);
+          if (onCreated) {
+            onCreated(result.data);
+            return;
+          }
+        } else {
+          const result = await updateCustomerAction({ ...values, id: customerId ?? values.id });
+          if (!result.ok) {
+            setError(result.message);
+            return;
+          }
+          toast.success(result.message);
+        }
+        router.push("/dashboard/customers");
+        router.refresh();
+      } catch {
+        setError("Could not save the customer. Check your access and try again.");
       }
-
-      // @ts-ignore
-      onCreated?.(res.data); // must include id + companyName
-      toast.success(res.message);
-      router.push("/dashboard/customers");
-      router.refresh();
     });
   };
 
@@ -136,14 +131,14 @@ export default function CustomerForm({
           <Button
             type="button"
             variant="outline"
-            onClick={() => router.back()}
+            onClick={onCancel ?? (() => router.back())}
             disabled={pending}>
             Cancel
           </Button>
 
           <Button
             type="submit"
-            form="customer-form"
+            form={formId}
             disabled={pending || !form.formState.isValid}>
             {pending ? (
               <LoadingButton></LoadingButton>
@@ -157,15 +152,18 @@ export default function CustomerForm({
       }
       footerHint={<span>Tip: GSTIN is optional, but helps billing.</span>}>
       {error ? (
-        <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
+        <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
           {error}
         </div>
       ) : null}
 
       <Form {...form}>
         <form
-          id="customer-form"
-          onSubmit={form.handleSubmit(onSubmit)}
+          id={formId}
+          onSubmit={(event) => {
+            event.stopPropagation();
+            void form.handleSubmit(onSubmit)(event);
+          }}
           className="space-y-5">
           {/* SECTION: Company */}
 

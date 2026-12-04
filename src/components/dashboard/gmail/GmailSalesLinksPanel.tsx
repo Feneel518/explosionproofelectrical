@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
-import { CalendarClock, FilePlus2, ShoppingCart, Unlink } from "lucide-react";
+import { CalendarClock, FilePlus2, ShoppingCart, Unlink, UserRoundPlus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { createSalesDraftFromGmailAction, getGmailSalesLinksAction, unlinkGmailSalesRecordAction, type GmailSalesLinks } from "@/lib/actions/dashboard/gmail/salesLinksActions";
+import { createGmailCustomerAction, createSalesDraftFromGmailAction, getGmailSalesLinksAction, unlinkGmailSalesRecordAction, type GmailSalesLinks } from "@/lib/actions/dashboard/gmail/salesLinksActions";
+import { CreateCustomerModal } from "@/components/dashboard/customer/CreateCustomerModal";
 import ScheduleFollowupDialog from "@/components/dashboard/sales/quotation/ScheduleFollowupDialog";
 import { createDraftSalesOrderAction } from "@/lib/actions/dashboard/sales/order/createDraftSalesOrderAction";
 import { GmailSuggestions } from "./GmailSuggestions";
@@ -17,6 +18,7 @@ export function GmailSalesLinksPanel({ id, subject, onChanged }: { id: string; s
   const [data, setData] = useState<GmailSalesLinks | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [followupQuote, setFollowupQuote] = useState<string | null>(null);
+  const [createCustomerOpen, setCreateCustomerOpen] = useState(false);
   const [revision, setRevision] = useState(0);
   const [pending, startTransition] = useTransition();
   useEffect(() => { let active = true; getGmailSalesLinksAction(id).then(result => { if (active) setData(result); }).catch(() => { if (active) setError("Sales links could not be loaded."); }); return () => { active = false; }; }, [id, revision]);
@@ -30,11 +32,33 @@ export function GmailSalesLinksPanel({ id, subject, onChanged }: { id: string; s
     catch { toast.error("Could not create a draft. Please try again."); }
   });
 
-  return <details className="border-t px-4 py-4 sm:px-6">
+  return <>
+    <section aria-label="Customer match" className="flex flex-wrap items-center justify-between gap-3 border-b bg-muted/20 px-4 py-3 sm:px-6">
+      <div className="min-w-0 space-y-1 text-sm">
+        <h3 className="font-medium">Customer</h3>
+        {!data && <p className="text-muted-foreground" role="status">{error ? "Could not check for an existing customer." : "Looking for a customer…"}</p>}
+        {data?.customers.length === 0 && <p className="text-muted-foreground">No matching customer found.</p>}
+        {!!data?.customers.length && <>
+          {data.customers.length > 1 && <p className="text-muted-foreground">Several customers match this email.</p>}
+          <ul className="flex flex-wrap gap-x-4 gap-y-1">{data.customers.map(customer => <li key={customer.id} className="min-w-0"><Link href={`/dashboard/customers/${customer.id}`} className="break-words text-primary underline-offset-4 hover:underline">{customer.companyName}{customer.city ? ` · ${customer.city}` : ""}</Link></li>)}</ul>
+        </>}
+      </div>
+      {data?.customerDetails && <Button size="sm" variant="outline" onClick={() => setCreateCustomerOpen(true)}><UserRoundPlus data-icon="inline-start" />Create customer</Button>}
+      {error && !data && <Button size="sm" variant="ghost" onClick={() => { setError(null); setRevision(value => value + 1); }}>Retry lookup</Button>}
+    </section>
+    {data?.customerDetails && <CreateCustomerModal
+      open={createCustomerOpen}
+      onOpenChange={setCreateCustomerOpen}
+      initial={data.customerDetails}
+      createAction={createGmailCustomerAction.bind(null, id)}
+      onCreated={({ id, companyName, city }) => {
+        setData(previous => previous ? { ...previous, customers: [{ id, companyName, city: city ?? "" }], customerDetails: null } : previous);
+      }}
+    />}
+  <details className="border-b px-4 py-4 sm:px-6">
     <summary className="cursor-pointer text-sm font-medium">Sales tools{data?.links.length ? ` · ${data.links.length} linked ${data.links.length === 1 ? "record" : "records"}` : " · Link mail, quotations & orders"}</summary>
     <section aria-label="Sales tools" className="mt-4 flex flex-col gap-4">
     <div className="flex flex-wrap gap-2"><GmailSuggestions notificationId={id} subject={subject} onLinked={() => { setRevision(value => value + 1); onChanged(); }} /></div>
-    {data?.customer && <Link href={`/dashboard/customers/${data.customer.id}`} className="text-sm text-primary underline-offset-4 hover:underline">Known customer: {data.customer.companyName}{data.customer.city ? ` · ${data.customer.city}` : ""}</Link>}
     {data?.links.map(link => <div key={link.id} className="flex flex-col gap-2 rounded-md border bg-background p-3">
       <div className="flex items-center gap-2"><Link href={link.href} className="min-w-0 flex-1 text-sm underline-offset-4 hover:underline"><span className="font-medium">{link.title}</span><span className="ml-2 text-muted-foreground">{link.subtitle}</span></Link><Badge variant="outline">{link.status.replaceAll("_", " ")}</Badge><Button size="icon-sm" variant="ghost" disabled={pending} aria-label={`Unlink ${link.title}`} onClick={() => mutate(() => unlinkGmailSalesRecordAction(link.id), "Conversation unlinked.")}><Unlink /></Button></div>
       {link.tracking && <p className="text-xs text-muted-foreground">{link.tracking}</p>}
@@ -52,5 +76,6 @@ export function GmailSalesLinksPanel({ id, subject, onChanged }: { id: string; s
     <p className="text-xs leading-5 text-muted-foreground">Drafts stay editable until you review and finalize them. Linked records include future replies.</p>
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     </section>
-  </details>;
+  </details>
+  </>;
 }

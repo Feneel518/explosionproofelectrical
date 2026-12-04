@@ -288,10 +288,13 @@ model GmailNotification {
   status     GmailLeadStatus @default(NEW)
   internalNote String? @db.Text
   pdfImports GmailPdfImport[]
+  customerId String?
+  customer   Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
 
   @@unique([userId, messageId])
   @@index([userId, receivedAt])
   @@index([userId, readAt])
+  @@index([userId, threadId])
   @@map("gmail_notifications")
 }
 
@@ -437,6 +440,7 @@ model Customer {
   updatedById          String?
   updatedBy            User?                 @relation("CustomerUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
   newsletterSubscriber NewsletterSubscriber?
+  gmailNotifications GmailNotification[]
   quotations           Quotation[]
   deliveryChallans     DeliveryChallan[]
   salesOrders          SalesOrder[]
@@ -2835,6 +2839,7 @@ model SubmissionLimit {
   @@map("submission_limits")
 }
 
+
 model WebsiteEnquiry {
   id String @id @default(uuid())
   createdAt DateTime @default(now())
@@ -2853,6 +2858,17 @@ model WebsiteEnquiry {
   @@map("website_enquiries")
 }
 
+model MarketingCampaign {
+  id String @id @default(uuid())
+  createdAt DateTime @default(now())
+  createdById String
+  subject String
+  deliveries EmailOutbox[]
+
+  @@index([createdAt])
+  @@map("marketing_campaigns")
+}
+
 model EmailOutbox {
   id String @id @default(uuid())
   createdAt DateTime @default(now())
@@ -2867,6 +2883,9 @@ model EmailOutbox {
   lockedUntil DateTime?
   sentAt DateTime?
   lastError String?
+  campaignId String?
+  campaign MarketingCampaign? @relation(fields: [campaignId], references: [id], onDelete: Restrict)
   @@index([status, nextAttemptAt])
+  @@index([campaignId, status])
   @@map("email_outbox")
 }

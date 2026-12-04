@@ -9,6 +9,7 @@ import { ArrowUpRight, Menu, X } from "lucide-react";
 import { COMPANY_ADDRESS, COMPANY_EMAIL, SITE_NAME } from "@/lib/seo/site";
 import { AutoReveal } from "@/components/site/motion";
 import styles from "./chrome.module.css";
+import { NewsletterSignup } from "./NewsletterSignup";
 
 const links = [
   ["Products", "/catalog"],
@@ -101,6 +102,7 @@ export function IndustrialFooter() {
         {column.links.map(([label, href]) => <Link key={label} href={href}>{label}</Link>)}
       </nav>)}
     </div>
+    <NewsletterSignup />
     <div className={styles.footerContact}>
       <div><span>Visit</span><p>{SITE_NAME}<br />{COMPANY_ADDRESS.streetAddress}<br />Vapi, Gujarat {COMPANY_ADDRESS.postalCode}, India</p></div>
       <div><span>Write</span><a href={`mailto:${COMPANY_EMAIL}`}>{COMPANY_EMAIL}</a></div>

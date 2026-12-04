@@ -61,12 +61,12 @@ export function GmailConversationPane({ id, onBack, onChanged }: { id: string; o
       </div>
     </header>
     {data.warning && <p role="status" className="border-b bg-muted/30 px-4 py-3 text-sm leading-6 sm:px-6">{data.warning}</p>}
+    <GmailSalesLinksPanel key={`${id}-${salesRevision}`} id={id} subject={data.subject} onChanged={onChanged} />
     {data.omitted > 0 && <div className="px-4 py-3 sm:px-6"><Button size="sm" variant="outline" disabled={pending} onClick={() => startTransition(async () => {
       try { const earlier = await getGmailConversationAction(id, data.messages[0]?.messageId); setData(previous => previous ? { ...previous, messages: [...new Map([...earlier.messages, ...previous.messages].map(message => [message.messageId, message])).values()], omitted: earlier.warning ? previous.omitted : earlier.omitted, warning: earlier.warning || previous.warning } : previous); }
       catch { toast.error("Earlier messages could not be loaded. Try again."); }
     })}>Load earlier messages ({data.omitted})</Button></div>}
     {data.messages.map((message, index) => <ConversationMessage key={message.messageId} message={message} id={id} initiallyOpen={index === data.messages.length - 1} onChanged={() => { setSalesRevision(value => value + 1); onChanged(); }} />)}
-    <GmailSalesLinksPanel key={`${id}-${salesRevision}`} id={id} subject={data.subject} onChanged={onChanged} />
     <details className="border-t px-4 py-4 sm:px-6"><summary className="cursor-pointer text-sm font-medium">Internal note{data.internalNote ? " · saved" : ""}</summary><div className="mt-3 flex flex-col gap-2"><Field><FieldLabel className="sr-only" htmlFor={`email-note-${id}`}>Internal note</FieldLabel><Textarea id={`email-note-${id}`} value={note} onChange={event => setNote(event.target.value)} maxLength={10_000} rows={3} placeholder="Add a note or next action…" /><FieldDescription>Only visible to you. Never sent to the customer.</FieldDescription></Field><div><Button size="sm" variant="outline" disabled={pending || note === data.internalNote} onClick={() => update({ internalNote: note })}>Save note</Button></div></div></details>
   </article>;
 }

@@ -40,8 +40,7 @@ import {
   PendingQuotationItem,
   SalesOrderFormType,
 } from "@/lib/types/SalesOrderTypes";
-import { ResponsiveModal } from "@/components/dashboard/global/ResponsiveModal";
-import CustomerForm from "@/components/dashboard/customer/CustomerForm";
+import { CreateCustomerModal } from "@/components/dashboard/customer/CreateCustomerModal";
 import { CustomerCombobox } from "@/components/dashboard/global/CustomerCombobox";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
@@ -49,7 +48,6 @@ import { FileUpload } from "@/components/dashboard/global/FileUpload";
 
 interface SalesOrderHeaderTabProps {
   form: SalesOrderFormType;
-  customers: CustomerSelectItem[];
   pendingQuotations: PendingQuotationItem[];
   loadingQuotations: boolean;
   openCreateCustomer: boolean;
@@ -58,7 +56,7 @@ interface SalesOrderHeaderTabProps {
   setOpenPoDate: React.Dispatch<React.SetStateAction<boolean>>;
   openOrderDate: boolean;
   setOpenOrderDate: React.Dispatch<React.SetStateAction<boolean>>;
-  applyCustomerToHeader: (customerId: string | null) => void;
+  applyCustomerToHeader: (customerId: string | null, customer?: CustomerSelectItem) => void;
   applyQuotationToOrder: (quotation: any) => void;
   watchedItemsLength: number;
   totalOrderedQty: number;
@@ -89,75 +87,11 @@ const SalesOrderHeaderTab: FC<SalesOrderHeaderTabProps> = ({
 }) => {
   return (
     <>
-      <ResponsiveModal
+      <CreateCustomerModal
         open={openCreateCustomer}
         onOpenChange={setOpenCreateCustomer}
-        trigger="">
-        <CustomerForm
-          mode="create"
-          onCreated={(customer) => {
-            const customerId = customer.id;
-            const previousCustomerId = form.getValues("header.customerId") ?? null;
-            const linkedQuotationId = form.getValues("header.quotationId") ?? "";
-
-            if (linkedQuotationId && previousCustomerId !== customerId) {
-              form.setValue("header.quotationId", "", { shouldDirty: true });
-              form.setValue("header.sourceType", "DIRECT", { shouldDirty: true });
-              form.setValue("header.isConvertedFromQuotation", false, {
-                shouldDirty: true,
-              });
-            }
-
-            form.setValue("header.customerId", customerId, {
-              shouldDirty: true,
-              shouldTouch: true,
-            });
-
-            const name = customer.companyName ?? "";
-
-            form.setValue("header.clientName", name, {
-              shouldDirty: true,
-              shouldTouch: true,
-            });
-
-            form.setValue("header.clientNameSnapshot", name, {
-              shouldDirty: true,
-              shouldTouch: true,
-            });
-
-            form.setValue("header.citySnapshot", customer.city ?? "", {
-              shouldDirty: true,
-              shouldTouch: true,
-            });
-
-            form.setValue("header.stateSnapshot", customer.state ?? "", {
-              shouldDirty: true,
-              shouldTouch: true,
-            });
-
-            form.setValue("header.gstinSnapshot", customer.gstin ?? "", {
-              shouldDirty: true,
-              shouldTouch: true,
-            });
-
-            if (customer.companyPhone) {
-              form.setValue("header.receivedFromPhone", customer.companyPhone, {
-                shouldDirty: true,
-                shouldTouch: true,
-              });
-            }
-
-            if (customer.companyEmail) {
-              form.setValue("header.receivedFromEmail", customer.companyEmail, {
-                shouldDirty: true,
-                shouldTouch: true,
-              });
-            }
-
-            setOpenCreateCustomer(false);
-          }}
-        />
-      </ResponsiveModal>
+        onCreated={(customer) => applyCustomerToHeader(customer.id, customer)}
+      />
 
       <Card>
         <CardHeader>

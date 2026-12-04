@@ -8,5 +8,6 @@ export async function GET(request: NextRequest) {
   const provided = request.headers.get("authorization") || "";
   const expected = `Bearer ${secret}`;
   if (!secret || Buffer.byteLength(provided) !== Buffer.byteLength(expected) || !timingSafeEqual(Buffer.from(provided), Buffer.from(expected))) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  return NextResponse.json(await dispatchEmailOutbox());
+  const [notifications, marketing] = await Promise.all([dispatchEmailOutbox(), dispatchEmailOutbox({})]);
+  return NextResponse.json({ sent: notifications.sent + marketing.sent });
 }

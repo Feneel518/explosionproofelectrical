@@ -6,6 +6,7 @@ import { buildGmailSearch, exchangeGmailToken, gmailGet, GmailApiError } from ".
 import { getMatchingGmailMessages } from "../src/lib/gmail/messages";
 import { emailDocument, parseGmailMessage, senderIdentity } from "../src/lib/gmail/mime";
 import { getGmailConversationContent } from "../src/lib/gmail/conversation";
+import { gmailCustomerDetails } from "../src/lib/gmail/customerDetails";
 import type { GmailNotification } from "@prisma/client";
 
 const originalFetch = globalThis.fetch;
@@ -14,6 +15,29 @@ process.env.GMAIL_CLIENT_ID = "test-client";
 process.env.GMAIL_CLIENT_SECRET = "test-secret";
 process.env.BETTER_AUTH_URL = "http://localhost:3000";
 after(() => { globalThis.fetch = originalFetch; });
+
+test("customer prefill reads the current signature and billing address", () => {
+  const { details } = gmailCustomerDetails("Buyer <buyer@example.com>", [
+    "Please quote ten fittings.", "Regards,", "Buyer Name", "Example Industries Pvt. Ltd.",
+    "Billing Email: billing@example.com", "Mob: +91 98765 43210", "GSTIN: 24ABCDE1234F1Z5",
+    "Registered address:", "Plot 10, Industrial Estate", "Vapi, Gujarat - 396191, India",
+    "On Monday someone wrote:", "Company: Quoted Supplier", "M: +91 98765 00000",
+  ].join("\n"));
+  assert.deepEqual(details, {
+    companyName: "Example Industries Pvt. Ltd.", companyEmail: "billing@example.com", companyPhone: "+91 98765 43210",
+    gstin: "24ABCDE1234F1Z5", addressLine1: "Plot 10, Industrial Estate", addressLine2: undefined,
+    city: "Vapi", state: "Gujarat", country: "India", pincode: "396191",
+  });
+});
+
+test("customer prefill keeps missing details blank and ignores quoted or conflicting contacts", () => {
+  const { details } = gmailCustomerDetails("buyer@example.com", "Phone: +91 98765 43210\nPhone: +91 98765 54321\n> Company: Another firm\n> GSTIN: 24ABCDE1234F1Z5");
+  assert.equal(details.companyName, "");
+  assert.equal(details.companyEmail, "buyer@example.com");
+  assert.equal(details.companyPhone, undefined);
+  assert.equal(details.gstin, undefined);
+  assert.equal(details.pincode, undefined);
+});
 
 test("stored tokens round trip, use randomized encryption, and reject tampering", () => {
   const first = encryptGmailSecret("refresh-token");
@@ -109,7 +133,7 @@ test("Google 403 rate limits are distinguished from missing Gmail permission", a
 
 test("a quota-limited reader opens saved content without claiming Gmail access expired", async () => {
   globalThis.fetch = async () => Response.json({ error: { errors: [{ reason: "rateLimitExceeded" }] } }, { status: 403 });
-  const notification: GmailNotification = { id: "notice", userId: "owner", messageId: "message", threadId: "thread", subject: "Order", sender: "Buyer", receivedAt: new Date(), createdAt: new Date(), readAt: null, snippet: "Saved request", bodyText: "Please supply ten switches", hasAttachments: true, contentIndexedAt: new Date(), starred: false, status: "NEW", internalNote: null };
+  const notification: GmailNotification = { id: "notice", userId: "owner", messageId: "message", threadId: "thread", subject: "Order", sender: "Buyer", receivedAt: new Date(), createdAt: new Date(), readAt: null, snippet: "Saved request", bodyText: "Please supply ten switches", hasAttachments: true, contentIndexedAt: new Date(), starred: false, status: "NEW", internalNote: null, customerId: null };
   const content = await getGmailConversationContent("access", notification);
   assert.equal(content.messages[0].bodyText, notification.bodyText);
   assert.match(content.warning!, /saved message/);

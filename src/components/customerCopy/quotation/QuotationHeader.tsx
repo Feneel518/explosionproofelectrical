@@ -1,7 +1,7 @@
 import { FC } from "react";
 import DocumentHeader from "../DocumentHeader";
 import { Customer } from "@prisma/client";
-import { format } from "date-fns";
+import { formatInTimeZone } from "date-fns-tz";
 import { buildAddressLines } from "@/lib/helpers/globalHelpers/cleanAddress";
 
 interface QuotationHeaderProps {
@@ -39,7 +39,14 @@ const QuotationHeader: FC<QuotationHeaderProps> = ({ customerDetails }) => {
               ExQn-{customerDetails.quoteFy}-
               {customerDetails.quotationNumber}{" "}
             </h3>
-            <h3>{format(customerDetails.createdAt as Date, "PPP")}</h3>
+            {/* Pinned to IST so the server (UTC) and the browser render the same date. */}
+            <h3>
+              {formatInTimeZone(
+                customerDetails.createdAt as Date,
+                "Asia/Kolkata",
+                "PPP",
+              )}
+            </h3>
           </div>
         </div>
       </div>

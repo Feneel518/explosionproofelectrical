@@ -8,7 +8,8 @@ interface A4PageProps {
   table: React.ReactNode;
   heading: React.ReactNode;
   footer: React.ReactNode;
-  onResize: () => void;
+  /** Receives how many item rows fit on this page; move the rest onward. */
+  onResize: (fitCount: number) => void;
   additionalNotes?: string;
   className?: React.ReactNode;
 }

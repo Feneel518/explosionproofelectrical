@@ -163,13 +163,17 @@ export default function PurchaseOrderCustomerCopy({ order }: { order: PurchaseOr
     return order.items.slice(offset, offset + count);
   }), [order.items, perPage]);
 
-  const moveOneItemToNextPage = (pageIndex: number) => {
+  // Keeps the first `fitCount` rows on this page and moves the rest onward.
+  // Idempotent, so a repeated call with the same count changes nothing.
+  const fitItemsOnPage = (pageIndex: number, fitCount: number) => {
     setPerPage((previous) => {
+      const current = previous[pageIndex];
+      if (!current || fitCount < 1 || fitCount >= current) return previous;
+
       const next = [...previous];
-      if (!next[pageIndex] || next[pageIndex] <= 1) return previous;
-      next[pageIndex] -= 1;
-      next[pageIndex + 1] = (next[pageIndex + 1] ?? 0) + 1;
-      return next.filter((count) => count > 0);
+      next[pageIndex] = fitCount;
+      next[pageIndex + 1] = (next[pageIndex + 1] ?? 0) + (current - fitCount);
+      return next;
     });
   };
 
@@ -190,7 +194,7 @@ export default function PurchaseOrderCustomerCopy({ order }: { order: PurchaseOr
           return (
             <A4Page
               key={pageIndex}
-              onResize={() => moveOneItemToNextPage(pageIndex)}
+              onResize={(fitCount) => fitItemsOnPage(pageIndex, fitCount)}
               heading={pageIndex === 0 ? <PurchaseOrderHeader order={order} /> : <DocumentHeaderSmall />}
               table={
                 <div className="relative z-10">

@@ -37,18 +37,17 @@ const QuotationCustomerCopy: FC<QuotationCustomerCopyProps> = ({
     });
   }, [perPage, quotation.items]);
 
-  const moveOneItemToNextPage = (pageIndex: number) => {
+  // Keeps the first `fitCount` rows on this page and moves the rest onward.
+  // Idempotent, so a repeated call with the same count changes nothing.
+  const fitItemsOnPage = (pageIndex: number, fitCount: number) => {
     setPerPage((prev) => {
+      const current = prev[pageIndex];
+      if (!current || fitCount < 1 || fitCount >= current) return prev;
+
       const next = [...prev];
-
-      if (!next[pageIndex] || next[pageIndex] <= 1) {
-        return prev;
-      }
-
-      next[pageIndex] -= 1;
-      next[pageIndex + 1] = (next[pageIndex + 1] ?? 0) + 1;
-
-      return next.filter((count) => count > 0);
+      next[pageIndex] = fitCount;
+      next[pageIndex + 1] = (next[pageIndex + 1] ?? 0) + (current - fitCount);
+      return next;
     });
   };
 
@@ -103,7 +102,7 @@ const QuotationCustomerCopy: FC<QuotationCustomerCopyProps> = ({
           return (
             <A4Page
               key={index}
-              onResize={() => moveOneItemToNextPage(index)}
+              onResize={(fitCount) => fitItemsOnPage(index, fitCount)}
               heading={
                 index === 0 ? (
                   <QuotationHeader

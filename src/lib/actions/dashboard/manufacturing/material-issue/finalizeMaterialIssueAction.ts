@@ -2,6 +2,7 @@
 
 import { requireInventoryAccess } from "@/lib/check/inventoryAccess";
 import { postStockMovement } from "@/lib/helpers/inventory/postStockMovement";
+import { getUntrackedStockIds } from "@/lib/helpers/inventory/stockTracking";
 import { prisma } from "@/lib/prisma/db";
 import { FINALIZE_TRANSACTION_OPTIONS } from "@/lib/prisma/transactionOptions";
 import { MaterialIssueType } from "@prisma/client";
@@ -122,8 +123,10 @@ export async function finalizeMaterialIssueAction(id: string) {
     };
   }
 
+  // Limited tracking: untracked materials are issued on paper only (no count, no stock check).
+  const untracked = await getUntrackedStockIds(prisma, { rawMaterialIds });
   const inactiveInventoryMaterials = existingRawMaterials.filter(
-    (material) => !material.inventoryActivatedAt,
+    (material) => !material.inventoryActivatedAt && !untracked.rawMaterialIds.has(material.id),
   );
   if (inactiveInventoryMaterials.length > 0) {
     return {
@@ -159,6 +162,7 @@ export async function finalizeMaterialIssueAction(id: string) {
 
   const insufficientRows: string[] = [];
   requestedQtyByMaterialId.forEach((requestedQty, materialId) => {
+    if (untracked.rawMaterialIds.has(materialId)) return;
     const onHandQty = onHandByMaterialId.get(materialId) ?? 0;
     if (requestedQty > onHandQty) {
       const titles = Array.from(requestedItemTitlesByMaterialId.get(materialId) ?? []);

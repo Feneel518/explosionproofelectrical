@@ -320,14 +320,11 @@ export const finalizeInvoiceAction = async (id: string) => {
         if (!bom || !bom.items?.length) continue;
 
         for (const bomItem of bom.items) {
-          const qtyPerUnit = Math.max(
-            0,
-            Math.trunc(Number(bomItem.qtyPerUnit || 0)),
-          );
+          const qtyPerUnit = Math.max(0, Number(bomItem.qtyPerUnit || 0));
           if (qtyPerUnit <= 0) continue;
 
           const consumeQty =
-            qtyPerUnit * Math.max(0, Math.trunc(Number(item.qty || 0)));
+            Math.round(qtyPerUnit * Math.max(0, Math.trunc(Number(item.qty || 0))) * 1000) / 1000;
           if (consumeQty <= 0) continue;
 
           if (
@@ -362,6 +359,8 @@ export const finalizeInvoiceAction = async (id: string) => {
           actorName: session.user.email || null,
           remarks: `BOM consumption via invoice ${referenceNo}`,
           createdById: session.user.id,
+          // A sale must never be blocked by the store count; a negative balance flags a recount.
+          allowNegative: true,
         });
       }
 
@@ -377,6 +376,8 @@ export const finalizeInvoiceAction = async (id: string) => {
           actorName: session.user.email || null,
           remarks: `BOM consumption via invoice ${referenceNo}`,
           createdById: session.user.id,
+          // A sale must never be blocked by the store count; a negative balance flags a recount.
+          allowNegative: true,
         });
       }
 

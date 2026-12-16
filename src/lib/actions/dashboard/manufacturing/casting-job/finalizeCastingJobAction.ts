@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/lib/check/permissions";
 import { formatFinancialDocumentNumber } from "@/lib/helpers/globalHelpers/financialYear";
 import { postStockMovement } from "@/lib/helpers/inventory/postStockMovement";
+import { getUntrackedStockIds } from "@/lib/helpers/inventory/stockTracking";
 import { prisma } from "@/lib/prisma/db";
 import { FINALIZE_TRANSACTION_OPTIONS } from "@/lib/prisma/transactionOptions";
 import { CastingJobDraftData } from "./createDraftCastingJobAction";
@@ -162,7 +163,9 @@ export async function finalizeCastingJobAction(id: string) {
     );
   }
 
+  const untracked = await getUntrackedStockIds(prisma, { rawMaterialIds: inputIds });
   for (const [rawMaterialId, requestedWeight] of requestedWeightByRawMaterialId) {
+    if (untracked.rawMaterialIds.has(rawMaterialId)) continue;
     const availableWeight = onHandByRawMaterialId.get(rawMaterialId) ?? 0;
     if (requestedWeight > availableWeight) {
       return {

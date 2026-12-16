@@ -268,10 +268,10 @@ export default async function Page({
     if (!bom) continue;
 
     for (const item of bom.items) {
-      const qtyPerUnit = Math.max(0, Math.trunc(Number(item.qtyPerUnit || 0)));
+      const qtyPerUnit = Math.max(0, Number(item.qtyPerUnit || 0));
       if (qtyPerUnit <= 0) continue;
 
-      const requiredQty = row.pendingQty * qtyPerUnit;
+      const requiredQty = Math.round(row.pendingQty * qtyPerUnit * 1000) / 1000;
       if (requiredQty <= 0) continue;
 
       if (item.componentType === "RAW_MATERIAL" && item.rawMaterialId) {

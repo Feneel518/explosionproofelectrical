@@ -34,6 +34,11 @@ enum CastingMasterStatus {
   INACTIVE
 }
 
+enum InventoryTrackingMode {
+  ALL
+  SELECTED
+}
+
 enum BomComponentType {
   RAW_MATERIAL
   CASTING
@@ -519,6 +524,9 @@ model RawMaterial {
   openingStockAt            DateTime?
   inventoryActivatedAt      DateTime?
   inventoryActivationSource RawMaterialInventoryActivationSource?
+  // Used only when InventorySetting.trackingMode = SELECTED
+  trackStock                Boolean                               @default(false)
+  stockTrackingStartedAt    DateTime?
 
   preferredSupplierId String?
   preferredSupplier   Supplier? @relation(fields: [preferredSupplierId], references: [id], onDelete: SetNull)
@@ -571,6 +579,10 @@ model CastingMaster {
   openingStockQty      Int       @default(0)
   openingStockUnitCost Decimal?  @db.Decimal(12, 2)
   openingStockAt       DateTime?
+
+  // Used only when InventorySetting.trackingMode = SELECTED
+  trackStock             Boolean   @default(false)
+  stockTrackingStartedAt DateTime?
 
   status CastingMasterStatus @default(ACTIVE)
 
@@ -1752,7 +1764,7 @@ model VariantBomItem {
   castingMasterId String?
   castingMaster   CastingMaster? @relation(fields: [castingMasterId], references: [id], onDelete: Restrict)
 
-  qtyPerUnit Int     @default(1)
+  qtyPerUnit Decimal @default(1) @db.Decimal(14, 3)
   remarks    String?
   sortOrder  Int     @default(0)
 
@@ -2532,6 +2544,11 @@ model InventorySetting {
   lowStockThreshold    Decimal   @default(0) @db.Decimal(14, 3)
   inventoryGoLiveDate  DateTime?
   physicalStockCountAt DateTime?
+
+  // ALL = every raw material / casting moves stock (original behaviour).
+  // SELECTED = only materials with trackStock = true move stock.
+  trackingMode InventoryTrackingMode @default(ALL)
+  stockResetAt DateTime?
 
   @@map("inventory_settings")
 }

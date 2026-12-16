@@ -15,7 +15,7 @@
     "seo:test-data": "tsx scripts/test-seo-data.ts",
     "postinstall": "prisma generate",
     "typecheck": "prisma generate && tsc --noEmit",
-    "test:integrity": "node --test --test-isolation=none scripts/system-integrity.test.cjs scripts/test-product-approvals.cjs scripts/gmail-filters.test.cjs scripts/gmail-attachments.test.cjs scripts/catalog-names.test.cjs scripts/similar-product-names.test.cjs scripts/pending-orders.test.cjs",
+    "test:integrity": "node --test --test-isolation=none scripts/system-integrity.test.cjs scripts/test-product-approvals.cjs scripts/gmail-filters.test.cjs scripts/gmail-attachments.test.cjs scripts/catalog-names.test.cjs scripts/similar-product-names.test.cjs scripts/pending-orders.test.cjs scripts/pending-company-sheet.test.cjs scripts/inventory-tracking.test.cjs",
     "test:gmail": "node --import tsx --test scripts/gmail-integration.test.ts scripts/quotation-email.test.ts scripts/gmail-suggestions.test.cjs scripts/gmail-pdf-import.test.ts",
     "test": "pnpm test:integrity && pnpm test:gmail",
     "test:database": "node scripts/prepare-system-integrity-schema.cjs && node -r dotenv/config scripts/system-integrity.integration.cjs"

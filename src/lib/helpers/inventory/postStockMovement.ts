@@ -1,4 +1,5 @@
 import { lockStockEntity } from "./lockStockEntity";
+import { isStockEntityTracked } from "./stockTracking";
 ﻿import { Prisma, StockMovementType, StockReferenceType } from "@prisma/client";
 
 type PostStockMovementInput = {
@@ -15,6 +16,10 @@ type PostStockMovementInput = {
   actorName?: string | null;
   remarks?: string | null;
   createdById?: string | null;
+  /** Post even when the material is not stock-tracked (tracking start / stock reset). */
+  force?: boolean;
+  /** Let this movement take stock below zero even when negative stock is disabled (e.g. BOM consumption on a sale). */
+  allowNegative?: boolean;
 };
 
 function getDelta(movementType: StockMovementType, qty: number): number {
@@ -90,6 +95,14 @@ export async function postStockMovement(
     );
   }
 
+  if (!input.force && !(await isStockEntityTracked(tx, input))) {
+    if (input.referenceType === "MANUAL_ADJUSTMENT") {
+      throw new Error("This material is not stock-tracked yet. Start tracking it in Superadmin → Inventory tracking first.");
+    }
+    // Limited tracking: documents for untracked materials are recorded without moving stock.
+    return { qtyIn: 0, qtyOut: 0, balanceAfter: null, skipped: true as const };
+  }
+
   await lockStockEntity(tx, input);
 
   const settings = await tx.inventorySetting.findUnique({
@@ -119,7 +132,7 @@ export async function postStockMovement(
   const nextOnHand = currentOnHand + delta;
   const nextAvailable = nextOnHand - currentReserved;
 
-  if (!allowNegativeStock && nextOnHand < 0) {
+  if (!allowNegativeStock && !input.allowNegative && nextOnHand < 0) {
     throw new Error("Insufficient stock for this movement.");
   }
 
@@ -177,6 +190,7 @@ export async function postStockMovement(
   return {
     qtyIn,
     qtyOut,
-    balanceAfter: nextOnHand,
+    balanceAfter: nextOnHand as number | null,
+    skipped: false as const,
   };
 }

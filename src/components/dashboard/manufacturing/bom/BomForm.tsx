@@ -106,6 +106,11 @@ export default function BomForm({
       return;
     }
 
+    if (validLines.some((line) => !(Number(line.qtyPerUnit) > 0))) {
+      toast.error("Enter a qty per unit greater than 0 on every BOM line.");
+      return;
+    }
+
     start(async () => {
       const res = await upsertVariantBomAction({
         id: initial?.id,
@@ -116,7 +121,9 @@ export default function BomForm({
           componentType: line.componentType,
           rawMaterialId: line.rawMaterialId ?? "",
           castingMasterId: line.castingMasterId ?? "",
-          qtyPerUnit: Math.max(1, Math.trunc(Number(line.qtyPerUnit || 1))),
+          qtyPerUnit: line.componentType === "CASTING"
+            ? Math.max(1, Math.trunc(Number(line.qtyPerUnit || 1)))
+            : Number(Number(line.qtyPerUnit || 0).toFixed(3)),
           remarks: line.remarks ?? "",
           sortOrder: index,
         })),
@@ -283,15 +290,13 @@ export default function BomForm({
                       <Label>Qty Per 1 Finished Unit</Label>
                       <Input
                         type="number"
-                        min={1}
-                        step={1}
+                        min={line.componentType === "CASTING" ? 1 : 0.001}
+                        step={line.componentType === "CASTING" ? 1 : "any"}
+                        inputMode="decimal"
                         value={line.qtyPerUnit}
                         onChange={(e) =>
                           updateLine(index, {
-                            qtyPerUnit: Math.max(
-                              1,
-                              Math.trunc(Number(e.target.value || 1)),
-                            ),
+                            qtyPerUnit: e.target.value === "" ? 0 : Number(e.target.value),
                           })
                         }
                         disabled={pending}

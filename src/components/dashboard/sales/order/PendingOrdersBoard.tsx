@@ -246,7 +246,18 @@ export default function PendingOrdersBoard({ generatedAt, orders }: Props) {
             <Button variant="outline" asChild>
               <Link href="/dashboard/sales/orders">Back to Orders</Link>
             </Button>
-            <Button type="button" onClick={() => window.print()} disabled={!filteredOrders.length}>
+            <Button variant={clientFilter !== "ALL" ? "default" : "outline"} asChild>
+              <a
+                href={clientFilter !== "ALL"
+                  ? `/sales-orders/pending?client=${encodeURIComponent(clientFilter)}&print=1`
+                  : "/sales-orders/pending"}
+                target="_blank"
+                rel="noopener noreferrer">
+                <Printer className="mr-2 h-4 w-4" />
+                {clientFilter !== "ALL" ? "Print Company Sheet + Clubbed Material" : "Company Sheet"}
+              </a>
+            </Button>
+            <Button type="button" variant="outline" onClick={() => window.print()} disabled={!filteredOrders.length}>
               <Printer className="mr-2 h-4 w-4" />
               Print Pending Sheet
             </Button>

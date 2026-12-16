@@ -3,6 +3,7 @@
 import { lockStockEntity } from "@/lib/helpers/inventory/lockStockEntity";
 import { requireInventoryAccess } from "@/lib/check/inventoryAccess";
 import { postStockMovement } from "@/lib/helpers/inventory/postStockMovement";
+import { getUntrackedStockIds } from "@/lib/helpers/inventory/stockTracking";
 import { prisma } from "@/lib/prisma/db";
 import { FINALIZE_TRANSACTION_OPTIONS } from "@/lib/prisma/transactionOptions";
 import { revalidatePath } from "next/cache";
@@ -325,6 +326,10 @@ export async function finalizeGrnAction(id: string) {
       where: { grnId: grn.id },
     });
 
+    const untracked = await getUntrackedStockIds(tx, {
+      rawMaterialIds: preparedItems.map((item) => item.rawMaterialId),
+    });
+
     for (const item of preparedItems) {
       await tx.goodsReceiptNoteItem.create({
         data: {
@@ -363,6 +368,8 @@ export async function finalizeGrnAction(id: string) {
         createdById: session.user.id,
       });
 
+      // Limited tracking: untracked materials are received on paper only and stay inactive.
+      if (untracked.rawMaterialIds.has(item.rawMaterialId)) continue;
       await tx.rawMaterial.updateMany({
         where: { id: item.rawMaterialId, inventoryActivatedAt: null },
         data: {

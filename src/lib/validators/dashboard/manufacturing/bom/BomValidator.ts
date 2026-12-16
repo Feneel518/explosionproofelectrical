@@ -9,10 +9,11 @@ export const VariantBomItemSchema = z
     componentType: BomComponentTypeEnum,
     rawMaterialId: z.string().uuid().optional().or(z.literal("")),
     castingMasterId: z.string().uuid().optional().or(z.literal("")),
+    // Raw materials can be fractional (kg, metres); castings are counted in whole pieces.
     qtyPerUnit: z.coerce
       .number()
-      .int("Qty per unit must be a whole number.")
-      .min(1, "Qty per unit must be at least 1."),
+      .positive("Qty per unit must be more than 0.")
+      .refine((value) => Math.abs(value * 1000 - Math.round(value * 1000)) < 1e-6, "Use at most 3 decimal places."),
     remarks: optionalTrimmedString,
     sortOrder: z.coerce.number().int().min(0).default(0),
   })
@@ -22,6 +23,14 @@ export const VariantBomItemSchema = z
         code: z.ZodIssueCode.custom,
         message: "Raw material is required.",
         path: ["rawMaterialId"],
+      });
+    }
+
+    if (value.componentType === "CASTING" && !Number.isInteger(value.qtyPerUnit)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Casting qty per unit must be a whole number.",
+        path: ["qtyPerUnit"],
       });
     }
 

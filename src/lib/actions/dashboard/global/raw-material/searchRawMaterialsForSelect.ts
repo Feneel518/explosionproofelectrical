@@ -2,6 +2,7 @@
 
 import { requirePermission } from "@/lib/check/permissions";
 import { prisma } from "@/lib/prisma/db";
+import { getTrackingMode } from "@/lib/helpers/inventory/stockTracking";
 import { RawMaterialSearchItem } from "@/lib/types/RawMaterialSearchItem";
 
 interface SearchRawMaterialsForSelectArgs {
@@ -25,6 +26,10 @@ export const searchRawMaterialsForSelectAction = async ({
   const q = (query ?? "").trim();
   const takeQty = Math.min(Math.max(take ?? 20, 5), 50);
 
+  // In limited (SELECTED) tracking mode untracked materials can be issued on paper,
+  // and tracked ones are activated when tracking starts, so no activation filter is needed.
+  const requireActivation = inventoryOnly && (await getTrackingMode(prisma)) === "ALL";
+
   const rows = await prisma.rawMaterial.findMany({
     take: takeQty + 1,
     skip: cursor ? 1 : 0,
@@ -32,7 +37,7 @@ export const searchRawMaterialsForSelectAction = async ({
     where: {
       deletedAt: null,
       status: "ACTIVE",
-      ...(inventoryOnly ? { inventoryActivatedAt: { not: null } } : {}),
+      ...(requireActivation ? { inventoryActivatedAt: { not: null } } : {}),
       OR: q
         ? [
             { companyItemName: { contains: q, mode: "insensitive" } },

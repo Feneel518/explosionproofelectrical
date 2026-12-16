@@ -555,8 +555,10 @@ a.overview-directory-link:hover { text-decoration: underline; }
   body:has([data-pending-orders-print]) [data-slot="sidebar-inset"] > header,
   body:has([data-pending-orders-print]) > section,
   body:has([data-sales-order-copy]) > section,
+  body:has([data-company-pending-sheet]) > section,
   body:has([data-pending-orders-print]) nextjs-portal,
-  body:has([data-sales-order-copy]) nextjs-portal {
+  body:has([data-sales-order-copy]) nextjs-portal,
+  body:has([data-company-pending-sheet]) nextjs-portal {
     display: none !important;
   }
 
@@ -572,17 +574,20 @@ a.overview-directory-link:hover { text-decoration: underline; }
   }
 
   [data-pending-orders-print] thead,
-  [data-sales-order-copy] thead {
+  [data-sales-order-copy] thead,
+  [data-company-pending-sheet] thead {
     display: table-header-group;
   }
 
   [data-pending-orders-print] tr,
-  [data-sales-order-copy] tr {
+  [data-sales-order-copy] tr,
+  [data-company-pending-sheet] tr {
     break-inside: avoid;
   }
 
   [data-pending-orders-print] td,
-  [data-sales-order-copy] td {
+  [data-sales-order-copy] td,
+  [data-company-pending-sheet] td {
     overflow-wrap: anywhere;
   }
 

@@ -1,13 +1,13 @@
 import { prisma } from "@/lib/prisma/db";
 import { decryptGmailSecret } from "./crypto";
-import { exchangeGmailToken, gmailGet } from "./google";
+import { cachedGmailToken, gmailGet } from "./google";
 import { type GmailMessage } from "./mime";
 
 export async function gmailAccess(userId: string) {
   const connection = await prisma.gmailConnection.findUnique({ where: { userId } });
   if (!connection) throw new Error("Connect Gmail before opening messages.");
-  const { access_token } = await exchangeGmailToken({ grant_type: "refresh_token", refresh_token: decryptGmailSecret(connection.encryptedRefreshToken) });
-  return { accessToken: access_token, email: connection.email, connectedAt: connection.connectedAt };
+  const accessToken = await cachedGmailToken(connection.encryptedRefreshToken, decryptGmailSecret);
+  return { accessToken, email: connection.email, connectedAt: connection.connectedAt };
 }
 
 export async function ownedGmailMessage(userId: string, notificationId: string, messageId?: string) {

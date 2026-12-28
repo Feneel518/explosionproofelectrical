@@ -27,6 +27,7 @@ export async function loadGmailAlerts(userId: string, input: GmailAlertFilters =
   const rows = await prisma.gmailNotification.findMany({
     where, orderBy: [{ receivedAt: "desc" }, { id: "desc" }],
     take: GMAIL_ALERT_PAGE_SIZE, skip: (page - 1) * GMAIL_ALERT_PAGE_SIZE,
+    select: { id: true, subject: true, sender: true, threadId: true, receivedAt: true, createdAt: true, readAt: true },
   });
   return {
     notifications: rows.map(item => ({

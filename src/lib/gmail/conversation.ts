@@ -2,7 +2,14 @@ import type { GmailNotification } from "@prisma/client";
 import { gmailGet, isGmailRateLimit } from "./google";
 import { emailDocument, parseGmailMessage, type GmailMessage, type ParsedGmailMessage } from "./mime";
 
-export type GmailConversationContent = { warning: string | null; omitted: number; messages: (ParsedGmailMessage & { bodyDocument: string })[] };
+export type GmailConversationContent = { warning: string | null; omitted: number; messages: (Omit<ParsedGmailMessage, "replyTo"> & { replyTo?: string; bodyDocument: string })[] };
+
+/** The text already imported for one email, shown while Gmail loads or is rate limited. */
+export function importedMessage(notification: GmailNotification): GmailConversationContent["messages"][number] {
+  return { messageId: notification.messageId, threadId: notification.threadId, subject: notification.subject, sender: notification.sender,
+    to: "", cc: "", receivedAt: notification.receivedAt.toISOString(), snippet: notification.snippet || "", bodyText: notification.bodyText || "",
+    bodyHtml: "", bodyDocument: "", attachments: [], hasAttachments: notification.hasAttachments };
+}
 
 export async function getGmailConversationContent(accessToken: string, notification: GmailNotification, beforeMessageId?: string, saved?: GmailConversationContent): Promise<GmailConversationContent> {
   let thread: { messages?: GmailMessage[] };
@@ -14,9 +21,7 @@ export async function getGmailConversationContent(accessToken: string, notificat
     return {
       omitted: 0,
       warning: "Gmail reached its temporary request limit. Showing the saved message. Reload in about a minute for the full conversation and files, or open Gmail.",
-      messages: [{ messageId: notification.messageId, threadId: notification.threadId, subject: notification.subject, sender: notification.sender,
-        to: "", cc: "", receivedAt: notification.receivedAt.toISOString(), snippet: notification.snippet || "", bodyText: notification.bodyText || "",
-        bodyHtml: "", bodyDocument: "", attachments: [], hasAttachments: notification.hasAttachments }],
+      messages: [importedMessage(notification)],
     };
   }
   const all = thread.messages ?? [];

@@ -2,10 +2,13 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { getGmailInboxAction, type GmailInboxData } from "@/lib/actions/dashboard/gmail/inboxActions";
+import type { GmailInboxData } from "@/lib/actions/dashboard/gmail/inboxActions";
+import { MailCache, mailRequest } from "./mailClient";
 
 const GmailContext = createContext<{
   data: GmailInboxData | null; loading: boolean; error: string | null; refresh: (options?: { rescan?: boolean }) => Promise<void>;
+  /** Re-reads counts and connection details without checking Gmail for new mail. */
+  refreshState: () => Promise<void>; cache: MailCache;
 } | null>(null);
 
 export function GmailNotificationsProvider({ children, enabled = true }: { children: React.ReactNode; enabled?: boolean }) {
@@ -16,17 +19,31 @@ export function GmailNotificationsProvider({ children, enabled = true }: { child
   const refreshQueued = useRef<{ rescan?: boolean } | null>(null);
   const seen = useRef<Set<string> | null>(null);
   const mounted = useRef(false);
+  const [cache] = useState(() => new MailCache());
+  const mailbox = useRef<string | null | undefined>(undefined);
+  const accept = useCallback((next: GmailInboxData) => {
+    const email = next.connection?.email ?? null;
+    if (mailbox.current !== undefined && mailbox.current !== email) cache.clear();
+    mailbox.current = email;
+    setData(next);
+    setError(next.syncError);
+    setLoading(false);
+  }, [cache]);
+  const refreshState = useCallback(async () => {
+    if (!enabled) return;
+    try { const next = await mailRequest({ op: "inbox", sync: false }); if (mounted.current) accept(next); }
+    catch { /* The next mail check reports connection problems. */ }
+  }, [enabled, accept]);
   const refresh = useCallback(async function refreshInbox(options: { rescan?: boolean } = {}) {
     if (!enabled) return;
     if (busy.current) { refreshQueued.current = { rescan: options.rescan || refreshQueued.current?.rescan }; return; }
     busy.current = true;
     try {
-      const next = await getGmailInboxAction(options);
+      const next = await mailRequest({ op: "inbox", rescan: options.rescan });
       if (!mounted.current) return;
       const newMessages = seen.current ? next.notifications.filter((item) => !item.read && !seen.current!.has(item.id)) : [];
       seen.current = new Set(next.notifications.map((item) => item.id));
-      setData(next);
-      setError(next.syncError);
+      accept(next);
       if (newMessages.length) toast.info(`${newMessages.length} new Gmail order or inquiry alert${newMessages.length === 1 ? "" : "s"}`, {
         id: "gmail-new-messages", description: newMessages[0].subject,
         action: { label: "View inbox", onClick: () => { window.location.href = "/dashboard/inbox"; } },
@@ -42,12 +59,14 @@ export function GmailNotificationsProvider({ children, enabled = true }: { child
         await refreshInbox(nextOptions);
       }
     }
-  }, [enabled]);
+  }, [enabled, accept]);
 
   useEffect(() => {
     if (!enabled) return;
     mounted.current = true;
     const loadWhenVisible = () => { if (!document.hidden) void refresh(); };
+    // Show what is already stored first; checking Gmail can take several seconds.
+    if (!document.hidden) void refreshState();
     loadWhenVisible();
     const interval = window.setInterval(loadWhenVisible, 60_000);
     window.addEventListener("focus", loadWhenVisible);
@@ -58,9 +77,9 @@ export function GmailNotificationsProvider({ children, enabled = true }: { child
       window.removeEventListener("focus", loadWhenVisible);
       document.removeEventListener("visibilitychange", loadWhenVisible);
     };
-  }, [refresh, enabled]);
+  }, [refresh, refreshState, enabled]);
 
-  return <GmailContext.Provider value={{ data, loading, error, refresh }}>{children}</GmailContext.Provider>;
+  return <GmailContext.Provider value={{ data, loading, error, refresh, refreshState, cache }}>{children}</GmailContext.Provider>;
 }
 
 export function useGmailNotifications() {

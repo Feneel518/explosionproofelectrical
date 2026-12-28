@@ -51,7 +51,7 @@ export function isGmailRateLimit(error: unknown): error is GmailApiError {
   return error instanceof GmailApiError && isGmailRateLimitCode(error.status, error.code);
 }
 
-export async function exchangeGmailToken(params: Record<string, string>): Promise<{ access_token: string; refresh_token?: string; scope?: string }> {
+export async function exchangeGmailToken(params: Record<string, string>): Promise<{ access_token: string; refresh_token?: string; scope?: string; expires_in?: number }> {
   const { clientId, clientSecret } = gmailConfiguration();
   const response = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST", cache: "no-store", signal: AbortSignal.timeout(15_000),
@@ -63,12 +63,41 @@ export async function exchangeGmailToken(params: Record<string, string>): Promis
   return data;
 }
 
+type CachedToken = { token: Promise<string>; expiresAt: number };
+const accessTokens = new Map<string, CachedToken>();
+
+/**
+ * Reuses a Google access token in this server's memory until shortly before it expires, saving a
+ * round trip on every read. Keyed by the encrypted refresh token, so reconnecting never reuses an old one.
+ */
+export async function cachedGmailToken(encryptedRefreshToken: string, decrypt: (value: string) => string): Promise<string> {
+  const cached = accessTokens.get(encryptedRefreshToken);
+  if (cached && cached.expiresAt > Date.now()) return cached.token;
+  const entry: CachedToken = { token: Promise.resolve(""), expiresAt: Date.now() + 60_000 };
+  entry.token = (async () => {
+    const result = await exchangeGmailToken({ grant_type: "refresh_token", refresh_token: decrypt(encryptedRefreshToken) });
+    entry.expiresAt = Date.now() + Math.max(0, (result.expires_in ?? 0) - 300) * 1000;
+    return result.access_token;
+  })();
+  accessTokens.delete(encryptedRefreshToken);
+  accessTokens.set(encryptedRefreshToken, entry);
+  if (accessTokens.size > 50) accessTokens.delete(accessTokens.keys().next().value!);
+  entry.token.catch(() => { if (accessTokens.get(encryptedRefreshToken) === entry) accessTokens.delete(encryptedRefreshToken); });
+  return entry.token;
+}
+
+async function forgetGmailToken(accessToken: string) {
+  for (const [key, entry] of accessTokens) if (await entry.token.catch(() => null) === accessToken && accessTokens.get(key) === entry) accessTokens.delete(key);
+}
+
 export async function gmailGet<T>(accessToken: string, path: string): Promise<T> {
   const response = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/${path}`, {
     cache: "no-store", signal: AbortSignal.timeout(15_000),
     headers: { Authorization: `Bearer ${accessToken}` },
   });
   if (!response.ok) {
+    // Access may have been revoked before the token expired; the next request asks Google again.
+    if (response.status === 401) await forgetGmailToken(accessToken);
     const body = await response.json().catch(() => null);
     const reason = body?.error?.errors?.[0]?.reason;
     // Keep only known reason codes; upstream messages may contain private details.

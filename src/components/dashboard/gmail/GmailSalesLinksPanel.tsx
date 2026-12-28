@@ -33,9 +33,9 @@ export function GmailSalesLinksPanel({ id, subject, onChanged }: { id: string; s
   });
 
   return <>
-    <section aria-label="Customer match" className="flex flex-wrap items-center justify-between gap-3 border-b bg-muted/20 px-4 py-3 sm:px-6">
+    <section aria-label="Customer match" className="flex flex-col items-start gap-3 border-y border-[#e0e0e0] px-4 py-4">
       <div className="min-w-0 space-y-1 text-sm">
-        <h3 className="font-medium">Customer</h3>
+        <h3 className="text-xs font-medium uppercase tracking-wide text-[#5f6368]">Customer</h3>
         {!data && <p className="text-muted-foreground" role="status">{error ? "Could not check for an existing customer." : "Looking for a customer…"}</p>}
         {data?.customers.length === 0 && <p className="text-muted-foreground">No matching customer found.</p>}
         {!!data?.customers.length && <>
@@ -55,9 +55,8 @@ export function GmailSalesLinksPanel({ id, subject, onChanged }: { id: string; s
         setData(previous => previous ? { ...previous, customers: [{ id, companyName, city: city ?? "" }], customerDetails: null } : previous);
       }}
     />}
-  <details className="border-b px-4 py-4 sm:px-6">
-    <summary className="cursor-pointer text-sm font-medium">Sales tools{data?.links.length ? ` · ${data.links.length} linked ${data.links.length === 1 ? "record" : "records"}` : " · Link mail, quotations & orders"}</summary>
-    <section aria-label="Sales tools" className="mt-4 flex flex-col gap-4">
+  <section aria-label="Linked sales records" className="flex flex-col gap-4 border-b border-[#e0e0e0] px-4 py-4">
+    <h3 className="text-xs font-medium uppercase tracking-wide text-[#5f6368]">Quotations &amp; orders{data?.links.length ? ` · ${data.links.length} linked` : ""}</h3>
     <div className="flex flex-wrap gap-2"><GmailSuggestions notificationId={id} subject={subject} onLinked={() => { setRevision(value => value + 1); onChanged(); }} /></div>
     {data?.links.map(link => <div key={link.id} className="flex flex-col gap-2 rounded-md border bg-background p-3">
       <div className="flex items-center gap-2"><Link href={link.href} className="min-w-0 flex-1 text-sm underline-offset-4 hover:underline"><span className="font-medium">{link.title}</span><span className="ml-2 text-muted-foreground">{link.subtitle}</span></Link><Badge variant="outline">{link.status.replaceAll("_", " ")}</Badge><Button size="icon-sm" variant="ghost" disabled={pending} aria-label={`Unlink ${link.title}`} onClick={() => mutate(() => unlinkGmailSalesRecordAction(link.id), "Conversation unlinked.")}><Unlink /></Button></div>
@@ -75,7 +74,6 @@ export function GmailSalesLinksPanel({ id, subject, onChanged }: { id: string; s
     <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" disabled={pending} onClick={() => create("QUOTATION")}><FilePlus2 data-icon="inline-start" />{data?.links.some(link => link.kind === "QUOTATION" && link.status === "DRAFT") ? "Open quotation draft" : "Create quotation"}</Button><Button size="sm" variant="outline" disabled={pending} onClick={() => create("ORDER")}><ShoppingCart data-icon="inline-start" />{data?.links.some(link => link.kind === "ORDER" && link.status === "DRAFT") ? "Open order draft" : "Create order draft"}</Button></div>
     <p className="text-xs leading-5 text-muted-foreground">Drafts stay editable until you review and finalize them. Linked records include future replies.</p>
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-    </section>
-  </details>
+  </section>
   </>;
 }

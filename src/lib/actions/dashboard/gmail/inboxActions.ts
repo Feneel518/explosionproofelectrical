@@ -8,11 +8,11 @@ import { z } from "zod";
 import { loadGmailAlerts, type GmailAlertFilters } from "@/lib/gmail/alerts";
 import { consumeSubmissionLimit, SubmissionLimitError } from "@/lib/security/submissionLimit";
 
-export async function getGmailInboxAction(options: GmailAlertFilters & { rescan?: boolean } = {}) {
+export async function getGmailInboxAction(options: GmailAlertFilters & { rescan?: boolean; sync?: boolean } = {}) {
   const { user } = await requirePermission("sales.write");
   let syncError: string | null = null;
   const configured = gmailIsConfigured();
-  if (configured) {
+  if (configured && options.sync !== false) {
     try {
       const rescan = z.boolean().optional().parse(options.rescan) ?? false;
       if (rescan) await consumeSubmissionLimit("gmail-rescan", user.id, 3, 60);

@@ -2,13 +2,14 @@
 
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { Settings2 } from "lucide-react";
+import { Settings } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { disconnectGmailAction, markAllGmailNotificationsReadAction, updateGmailFilterAction } from "@/lib/actions/dashboard/gmail/inboxActions";
 import { useGmailNotifications } from "./GmailNotificationsProvider";
+import { gmailIconButton } from "./gmailUi";
 
 export function GmailInboxSettings() {
   const { data, refresh } = useGmailNotifications();
@@ -18,7 +19,7 @@ export function GmailInboxSettings() {
     try { await work(); await refresh(); toast.success(message); } catch { toast.error("Could not save mailbox settings. Please try again."); }
   });
   return <Dialog>
-    <DialogTrigger asChild><Button variant="ghost" size="sm"><Settings2 data-icon="inline-start" />Settings</Button></DialogTrigger>
+    <DialogTrigger asChild><button type="button" className={gmailIconButton} aria-label="Mailbox settings" title="Settings"><Settings /></button></DialogTrigger>
     <DialogContent>
       <DialogHeader><DialogTitle>Mailbox settings</DialogTitle><DialogDescription>{data?.connection?.email || "Connect the Gmail account that receives customer emails."}</DialogDescription></DialogHeader>
     <div className="flex flex-col gap-5">

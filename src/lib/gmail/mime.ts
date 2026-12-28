@@ -54,6 +54,7 @@ export function parseGmailMessage(message: GmailMessage) {
     subject: (header(message.payload, "subject") || "(No subject)").slice(0, 1000),
     sender: (header(message.payload, "from") || "Unknown sender").slice(0, 1000),
     to: header(message.payload, "to").slice(0, 2000), cc: header(message.payload, "cc").slice(0, 2000),
+    replyTo: header(message.payload, "reply-to").slice(0, 2000),
     receivedAt: new Date(Number(message.internalDate)).toISOString(),
     snippet: (message.snippet || plain || htmlToPlainText(html)).slice(0, 1000),
     bodyText: (plain || htmlToPlainText(html)).slice(0, 50_000),

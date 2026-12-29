@@ -18,6 +18,7 @@ const poppins = Poppins({
   weight: ["100", "200", "300", "400", "500", "600", "700"],
   variable: "--font-sans",
   display: "swap",
+  preload: false, // dashboard only; public pages use the self-hosted site fonts
 });
 
 const garamond = EB_Garamond({
@@ -25,6 +26,7 @@ const garamond = EB_Garamond({
   weight: ["400", "500", "600", "700"],
   variable: "--font-serif",
   display: "swap",
+  preload: false,
 });
 
 export const metadata: Metadata = {

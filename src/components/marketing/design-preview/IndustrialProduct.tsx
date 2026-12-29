@@ -2,11 +2,11 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useQueryState } from "nuqs";
+import { UrlParamSync, useUrlParam } from "@/components/site/useUrlParam";
 import { AnimatePresence, motion } from "motion/react";
 import { ArrowLeft, ArrowUpRight, FileDown } from "lucide-react";
 import type { CatalogProductCard, CatalogProductDetail } from "@/lib/marketing/catalog";
-import { RequestQuoteModal } from "@/components/marketing/RequestQuoteModal";
+import { LazyQuoteModal } from "@/components/marketing/LazyQuoteModal";
 import { cadDrawings, type CadKind } from "@/components/site/cad-drawings";
 import { ProductDiagram, diagramFor } from "@/components/site/ProductDiagram";
 import { Reveal } from "@/components/site/motion";
@@ -16,7 +16,7 @@ import styles from "./catalog.module.css";
 import { ProductLinks } from "@/components/seo/ProductLinks";
 
 export function IndustrialProduct({ product, related }: { product: CatalogProductDetail; related: CatalogProductCard[] }) {
-  const [variantId, setVariantId] = useQueryState("variant", { history: "push" });
+  const [variantId, setVariantId] = useUrlParam("variant", { history: "push" });
   const variant = product.variants.find((item) => item.id === variantId) || product.variants[0];
   const [imageIndex, setImageIndex] = useState(0);
   const images = variant?.images.length ? variant.images : product.image ? [{ url: product.image, title: product.name }] : [];
@@ -34,6 +34,7 @@ export function IndustrialProduct({ product, related }: { product: CatalogProduc
   const showingDrawing = view === "drawing" || !images.length;
 
   return <div data-no-reveal>
+    <UrlParamSync />
     <nav className={styles.breadcrumb} aria-label="Breadcrumb"><Link href="/catalog"><ArrowLeft size={15} /> Catalog</Link><span>/</span><Link href={`/catalog/category/${product.categorySlug}`}>{product.cat}</Link><span>/</span><span aria-current="page">{product.name}</span></nav>
     <section className={styles.productHero}>
       <div className={styles.gallery}>
@@ -44,14 +45,14 @@ export function IndustrialProduct({ product, related }: { product: CatalogProduc
               {(["photo", "drawing"] as const).map((item) => <button key={item} type="button" aria-pressed={view === item} onClick={() => setView(item)}>{view === item && <motion.span layoutId="product-view" className={styles.viewPill} transition={{ type: "spring", stiffness: 420, damping: 36 }} />}<span>{item === "photo" ? "Photo" : "Line drawing"}</span></button>)}
             </div>}
           </div>
-          <AnimatePresence mode="wait">
+          <AnimatePresence mode="wait" initial={false}>
             {showingDrawing
               ? <motion.div key="drawing" className={styles.galleryDrawing} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }}><ProductDiagram kind={kind} play speed={0.75} title={product.name} /></motion.div>
-              : <motion.div key={selectedImage?.url || "empty"} className={styles.galleryPhoto} initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.35 }}><ProductImage src={selectedImage?.url || ""} name={selectedImage?.title || product.name} fallbackKind={kind} priority /></motion.div>}
+              : <motion.div key={selectedImage?.url || "empty"} className={styles.galleryPhoto} initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.35 }}><ProductImage src={selectedImage?.url || ""} name={selectedImage?.title || product.name} fallbackKind={kind} priority sizes="(max-width: 900px) 92vw, 50vw" /></motion.div>}
           </AnimatePresence>
           <div className={styles.galleryCaption}><span>{showingDrawing ? (kind in cadDrawings ? `From GA drawing ${cadDrawings[kind as CadKind].type} · sizes in mm` : "Illustrative line drawing · see datasheet for dimensions") : selectedImage?.title || product.name}</span><span>{!showingDrawing && images.length ? `${String(Math.min(imageIndex + 1, images.length)).padStart(2, "0")} / ${String(images.length).padStart(2, "0")}` : ""}</span></div>
         </div>
-        {images.length > 1 && !showingDrawing && <div className={styles.thumbnails} role="group" aria-label="Product images">{images.map((item, index) => <button key={`${item.url}-${index}`} type="button" aria-label={`View image ${index + 1}`} aria-pressed={index === imageIndex} onClick={() => setImageIndex(index)}><ProductImage src={item.url} name={item.title || `${product.name} view ${index + 1}`} fallbackKind={kind} /></button>)}</div>}
+        {images.length > 1 && !showingDrawing && <div className={styles.thumbnails} role="group" aria-label="Product images">{images.map((item, index) => <button key={`${item.url}-${index}`} type="button" aria-label={`View image ${index + 1}`} aria-pressed={index === imageIndex} onClick={() => setImageIndex(index)}><ProductImage src={item.url} name={item.title || `${product.name} view ${index + 1}`} fallbackKind={kind} sizes="96px" /></button>)}</div>}
       </div>
 
       <div className={styles.productInfo}>
@@ -63,7 +64,7 @@ export function IndustrialProduct({ product, related }: { product: CatalogProduc
         <Reveal delay={0.25} className={styles.enquiryPanel}>
           <span>Let’s get the specification right.</span>
           <p>Ask our team for pricing, lead time and application support.</p>
-          <RequestQuoteModal key={variant?.id || product.slug} productOptions={[`${product.name}${variant ? ` — ${variant.variant}` : ""}`]} />
+          <LazyQuoteModal key={variant?.id || product.slug} productOptions={[`${product.name}${variant ? ` — ${variant.variant}` : ""}`]} />
         </Reveal>
         <ShareActions title={title} path={path} label="Share product" printable />
       </div>

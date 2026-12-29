@@ -6,7 +6,7 @@ import { IndustrialShell } from "@/components/marketing/design-preview/Industria
 import { JsonLd } from "@/components/seo/JsonLd";
 import { industryPages } from "@/lib/seo/industries";
 import { getCategoryLanding } from "@/lib/seo/categories";
-import { absoluteUrl } from "@/lib/seo/site";
+import { absoluteUrl, OG_IMAGES } from "@/lib/seo/site";
 import styles from "@/components/marketing/design-preview/catalog.module.css";
 
 type Props = { params: Promise<{ industrySlug: string }> };
@@ -14,7 +14,7 @@ export function generateStaticParams() { return industryPages.map(industry => ({
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { industrySlug } = await params;
   const industry = industryPages.find(item => item.slug === industrySlug);
-  return industry ? { title: industry.title, description: industry.description, alternates: { canonical: `/industries/${industry.slug}` }, openGraph: { title: industry.title, description: industry.description, url: absoluteUrl(`/industries/${industry.slug}`), type: "website" } } : { title: "Industry not found", robots: { index: false } };
+  return industry ? { title: industry.title, description: industry.description, alternates: { canonical: `/industries/${industry.slug}` }, openGraph: { title: industry.title, description: industry.description, url: absoluteUrl(`/industries/${industry.slug}`), type: "website", images: OG_IMAGES } } : { title: "Industry not found", robots: { index: false } };
 }
 
 export default async function IndustryPage({ params }: Props) {

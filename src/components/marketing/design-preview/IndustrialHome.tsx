@@ -3,29 +3,54 @@
 import dynamic from "next/dynamic";
 import Image from "next/image";
 import Link from "next/link";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useMotionValueEvent, useReducedMotion, useScroll, useTransform } from "motion/react";
-import { ArrowDown, ArrowRight, ArrowUpRight, BadgeCheck, BookOpen, FileText, Mail, Search } from "lucide-react";
+import { ArrowDown, ArrowRight, ArrowUpRight, BadgeCheck, BookOpen, FileText, Mail } from "lucide-react";
 import { marketingAsset } from "@/lib/marketing/data";
 import { productExperience } from "@/lib/marketing/productExperience";
 import { COMPANY_EMAIL } from "@/lib/seo/site";
-import { RequestQuoteModal } from "@/components/marketing/RequestQuoteModal";
+import { LazyQuoteModal } from "@/components/marketing/LazyQuoteModal";
 import { CountUp, Marquee, Parallax, Reveal, RevealLines, ScrollLitText, Stagger, scrollToTarget } from "@/components/site/motion";
 import { ProductDiagram, diagramFor, type DiagramKind } from "@/components/site/ProductDiagram";
 import { IndustrialShell } from "./IndustrialChrome";
-import type { CatalogFilterOption, CatalogProductCard } from "@/lib/marketing/catalog";
+import type { CatalogProductCard } from "@/lib/marketing/catalog";
 import { certificateChecklist, certificationBodies } from "@/lib/marketing/certificates";
 import { CatalogCard } from "./CatalogCard";
-import type { PublicBlogPost } from "@/lib/marketing/blog";
+import type { HomeBlogPost } from "@/lib/marketing/home";
+import { homeFaq } from "@/lib/seo/home-faq";
 import styles from "./home.module.css";
 
 const INK = "#041a2a";
 const EASE = [0.22, 1, 0.36, 1] as const;
 
-const ProductStage = dynamic(() => import("./ProductStage"), {
-  ssr: false,
-  loading: () => <div className={styles.stageLoading}><Image src={marketingAsset("wellglass.png")} alt="ExEC 45W LED wellglass" width={320} height={380} priority /></div>,
-});
+const ProductStage = dynamic(() => import("./ProductStage"), { ssr: false, loading: () => null });
+
+/** A still of the model's starting pose, rendered from the same GLB (see public/models). */
+const MODEL_POSTER = "/models/exec-wellglass-45w-poster.webp";
+
+/**
+ * Start the 3D model on the visitor's first move, or a few seconds after a desktop page has
+ * finished loading. Phones wait for a touch or scroll, and it never loads for visitors who
+ * asked to save data. Until then the still shows the same view.
+ */
+function useDeferred3D() {
+  const [load, setLoad] = useState(false);
+  useEffect(() => {
+    const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+    if (connection?.saveData || /(^|-)2g$/.test(connection?.effectiveType ?? "")) return;
+    const events = ["pointermove", "pointerdown", "touchstart", "scroll", "keydown"] as const;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stop = () => { clearTimeout(timer); events.forEach((event) => window.removeEventListener(event, start)); window.removeEventListener("load", wait); };
+    const start = () => { stop(); setLoad(true); };
+    const wait = () => { timer = setTimeout(start, 3000); };
+    events.forEach((event) => window.addEventListener(event, start, { passive: true }));
+    if (window.matchMedia("(hover: hover) and (min-width: 901px)").matches) {
+      if (document.readyState === "complete") wait(); else window.addEventListener("load", wait);
+    }
+    return stop;
+  }, []);
+  return load;
+}
 
 const phases = [
   { label: "Finished", eyebrow: "01 / The product", title: "", text: "" },
@@ -91,6 +116,15 @@ function Hero() {
   const stageScale = useTransform(scrollYProgress, [0, 0.3, 1], [1, 1.06, 1.02]);
   const progressWidth = useTransform(scrollYProgress, [0, 1], ["0%", "100%"]);
   const onReady = useCallback(() => setReady(true), []);
+  const load3D = useDeferred3D();
+  // The live model fades in over the identical still; once it is fully opaque the still is
+  // removed and only then does the turntable start, so the swap is invisible.
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    if (!ready) return;
+    const id = setTimeout(() => setSettled(true), 800);
+    return () => clearTimeout(id);
+  }, [ready]);
 
   const goToPhase = (index: number) => {
     const element = track.current;
@@ -105,18 +139,25 @@ function Hero() {
       <div className={styles.heroGlow} aria-hidden="true" />
       <div className={styles.heroGrid} aria-hidden="true" data-active={phase > 0} />
 
-      <motion.div className={styles.stage} style={{ scale: reduce ? 1 : stageScale }} data-ready={ready}>
-        <ProductStage exploded={phase === 2} drawing={phase === 1} autoRotate resetKey={0} onReady={onReady} modelUrl={productExperience.modelUrl} paperColor={INK} lineColor="#f1eee8" showNote={false} />
+      <motion.div className={styles.stageWrap} style={{ scale: reduce ? 1 : stageScale }}>
+        <div className={styles.poster} data-hidden={settled || undefined} aria-hidden="true">
+          <Image src={MODEL_POSTER} alt="" width={1200} height={1200} priority fetchPriority="high" sizes="(max-width: 900px) 50vh, 80vh" />
+        </div>
+        <div className={styles.stage} data-ready={ready}>
+          {load3D && <ProductStage exploded={phase === 2} drawing={phase === 1} autoRotate={settled} resetKey={0} onReady={onReady} modelUrl={productExperience.modelUrl} paperColor={INK} lineColor="#f1eee8" showNote={false} />}
+        </div>
       </motion.div>
 
       <motion.div className={styles.heroCopy} style={reduce ? undefined : { opacity: introOpacity, y: introY }}>
-        <motion.span className={styles.heroEyebrow} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.8, delay: 0.2, ease: EASE }}><i />Flameproof electrical equipment · Est. 1996</motion.span>
-        <RevealLines as="h1" className={styles.heroTitle} play lines={["Built to contain", <em key="s" className="serif">the spark.</em>]} delay={0.3} />
-        <motion.p initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.9, delay: 0.65, ease: EASE }}>Lighting, control and connection equipment for hazardous areas — designed, cast, machined and tested in Vapi, India.</motion.p>
-        <motion.div className={styles.heroActions} initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.9, delay: 0.8, ease: EASE }}>
+        <h1>
+          <span className={`${styles.heroEyebrow} ${styles.heroIn}`}><i />Flameproof equipment manufacturer · India</span>{" "}
+          <span className={styles.heroTitle}><span className={styles.heroLine}><span>Built to contain</span></span>{" "}<span className={styles.heroLine}><em className="serif">the spark.</em></span></span>
+        </h1>
+        <p className={styles.heroIn} style={{ animationDelay: "160ms" }}>Flameproof and explosion-proof lighting, junction boxes, control panels and cable glands for hazardous areas — designed, cast, machined and tested in Vapi, Gujarat since 1996.</p>
+        <div className={`${styles.heroActions} ${styles.heroIn}`} style={{ animationDelay: "240ms" }}>
           <Link href="/catalog" className={styles.buttonLight}>Explore the range <ArrowRight size={17} /></Link>
           <Link href="/contact" className={styles.buttonGhost}>Request a quote</Link>
-        </motion.div>
+        </div>
       </motion.div>
 
       <AnimatePresence mode="wait">
@@ -162,7 +203,7 @@ function RangeExplorer({ items }: { items: RangeItem[] }) {
     </div>
 
     {/* Desktop: pinned list + drawing */}
-    <div ref={track} className={styles.rangeTrack} style={{ height: `${items.length * 62 + 40}vh` }}>
+    <div ref={track} className={styles.rangeTrack} style={{ height: `${items.length * 30 + 50}vh` }}>
       <div className={styles.rangeSticky}>
         <ol className={styles.rangeList}>
           {items.map((item, index) => <li key={item.key} data-active={index === active}>
@@ -249,36 +290,20 @@ function Process() {
 /* Complete collection                                                  */
 /* ------------------------------------------------------------------ */
 
-function FullCatalog({ products, filters }: { products: CatalogProductCard[]; filters: CatalogFilterOption[] }) {
-  const [category, setCategory] = useState("all");
-  const [query, setQuery] = useState("");
-  const visible = products.filter((product) => (category === "all" || product.filter === category) && `${product.name} ${product.cat} ${product.type} ${product.searchText}`.toLowerCase().includes(query.trim().toLowerCase()));
-  const used = filters.filter((filter) => filter.value === "all" || products.some((product) => product.filter === filter.value));
+function Collection({ products, productCount, familyCount, families }: { products: CatalogProductCard[]; productCount: number; familyCount: number; families: { name: string; slug: string }[] }) {
   return <section id="collection" className={styles.collection} aria-labelledby="collection-title">
     <div className={styles.collectionHead}>
       <div>
         <Reveal><span className={styles.eyebrow}>03 — The complete collection</span></Reveal>
-        <RevealLines className={styles.h2} lines={["Every product.", <em key="c" className="serif">One place.</em>]} />
+        <RevealLines className={styles.h2} lines={["Flameproof products.", <em key="c" className="serif">One place.</em>]} />
       </div>
-      <Reveal delay={0.1} className={styles.collectionCount}><strong><CountUp to={products.length} pad={2} /></strong><span>products across {Math.max(used.length - 1, 0)} families</span></Reveal>
+      <Reveal delay={0.1} className={styles.collectionCount}><strong><CountUp to={productCount} from={productCount} pad={2} /></strong><span>products across {familyCount} families</span></Reveal>
     </div>
-    <div className={styles.collectionBar}>
-      <div className={styles.collectionFilters} role="group" aria-label="Filter by category">
-        {used.map((filter) => <button key={filter.value} type="button" aria-pressed={category === filter.value} onClick={() => setCategory(filter.value)}>
-          {category === filter.value && <motion.span layoutId="home-collection-pill" className={styles.collectionPill} transition={{ type: "spring", stiffness: 420, damping: 36 }} />}
-          <span>{filter.label === "All" ? "All" : filter.label.replace(/^Flameproof\s+/i, "")}</span>
-        </button>)}
-      </div>
-      <label className={styles.collectionSearch}><Search size={17} /><input type="search" placeholder="Search name or type number" aria-label="Search products" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
-    </div>
-    {visible.length ? <motion.div layout className={styles.collectionGrid}>
-      <AnimatePresence mode="popLayout">
-        {visible.map((product, index) => <motion.div key={product.slug} layout initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, scale: 0.96 }} transition={{ duration: 0.5, delay: Math.min(index, 8) * 0.04, ease: EASE }}>
-          <CatalogCard product={product} index={index} />
-        </motion.div>)}
-      </AnimatePresence>
-    </motion.div> : <p className={styles.collectionEmpty}>{products.length ? "No product matches that search." : "The collection is being updated — contact our team for the latest range."}</p>}
-    <Reveal className={styles.rangeMore}><Link href="/catalog" className={styles.buttonDark}>Open the full catalog <ArrowRight size={17} /></Link></Reveal>
+    {products.length ? <Stagger className={styles.collectionGrid} gap={0.05}>
+      {products.map((product, index) => <CatalogCard key={product.slug} product={product} index={index} />)}
+    </Stagger> : <p className={styles.collectionEmpty}>The collection is being updated — contact our team for the latest range.</p>}
+    <nav className={styles.families} aria-label="Flameproof product families">{families.map((family) => <Link key={family.slug} href={`/catalog/category/${family.slug}`}>{family.name}</Link>)}</nav>
+    <Reveal className={styles.rangeMore}><Link href="/catalog" className={styles.buttonDark}>{productCount > products.length ? `View all ${productCount} products` : "Open the full catalog"} <ArrowRight size={17} /></Link></Reveal>
   </section>;
 }
 
@@ -346,7 +371,7 @@ export function Certificates({ eyebrow = "04 — Certificates & approvals" }: { 
 
 export type GuidePreview = { slug: string; shortTitle: string; category: string; description: string; readMinutes: number };
 
-function KnowledgeAndJournal({ guides, posts }: { guides: GuidePreview[]; posts: PublicBlogPost[] }) {
+function KnowledgeAndJournal({ guides, posts }: { guides: GuidePreview[]; posts: HomeBlogPost[] }) {
   const [featured, ...rest] = posts;
   return <section id="knowledge" className={styles.knowledge} aria-labelledby="knowledge-title">
     <div className={styles.journalHead}>
@@ -396,9 +421,17 @@ function KnowledgeAndJournal({ guides, posts }: { guides: GuidePreview[]; posts:
 /* Page                                                                 */
 /* ------------------------------------------------------------------ */
 
-export function IndustrialHome({ products, filters, blogPosts, guides }: { products: CatalogProductCard[]; filters: CatalogFilterOption[]; blogPosts: PublicBlogPost[]; guides: GuidePreview[] }) {
-  const productOptions = [...products.map((item) => item.name), "Custom Build / Other"];
-  const range = toRange(products);
+function Faq() {
+  return <section className={styles.faq} aria-labelledby="faq-title">
+    <h2 id="faq-title" className={styles.h2}>Flameproof equipment, <em className="serif">explained.</em></h2>
+    <div>{homeFaq.map((item) => <details key={item.question}><summary>{item.question}</summary><p>{item.answer}</p></details>)}</div>
+  </section>;
+}
+
+type HomeProps = { range: CatalogProductCard[]; featured: CatalogProductCard[]; productCount: number; familyCount: number; productNames: string[]; families: { name: string; slug: string }[]; blogPosts: HomeBlogPost[]; guides: GuidePreview[] };
+
+export function IndustrialHome({ range, featured, productCount, familyCount, productNames, families, blogPosts, guides }: HomeProps) {
+  const productOptions = [...productNames, "Custom Build / Other"];
 
   return <IndustrialShell flush>
     <Hero />
@@ -423,9 +456,9 @@ export function IndustrialHome({ products, filters, blogPosts, guides }: { produ
       </div>
     </section>
 
-    <RangeExplorer items={range} />
+    <RangeExplorer items={toRange(range)} />
 
-    <FullCatalog products={products} filters={filters} />
+    <Collection products={featured} productCount={productCount} familyCount={familyCount} families={families} />
 
     <Certificates />
 
@@ -473,13 +506,15 @@ export function IndustrialHome({ products, filters, blogPosts, guides }: { produ
 
     <KnowledgeAndJournal guides={guides} posts={blogPosts} />
 
+    <Faq />
+
     <section className={styles.ctaWrap} aria-labelledby="cta-title">
       <div className={styles.cta}>
         <div className={styles.ctaDrawing} aria-hidden="true"><ProductDiagram kind="junctionbox" labels={false} speed={1.2} /></div>
         <Reveal><span className={styles.eyebrowLight}>09 — Your next project</span></Reveal>
         <RevealLines className={styles.ctaTitle} lines={["Bring the challenge.", <em key="c" className="serif">We&apos;ll bring the engineering.</em>]} />
         <Reveal delay={0.15} className={styles.ctaActions}>
-          <RequestQuoteModal productOptions={productOptions} triggerLabel="Request a quote" triggerClassName={styles.buttonAccent} />
+          <LazyQuoteModal productOptions={productOptions} triggerLabel="Request a quote" triggerClassName={styles.buttonAccent} />
           <a href={`mailto:${COMPANY_EMAIL}`} className={styles.buttonGhost}><Mail size={16} /> {COMPANY_EMAIL}</a>
         </Reveal>
         <Reveal delay={0.25} className={styles.ctaLinks}>

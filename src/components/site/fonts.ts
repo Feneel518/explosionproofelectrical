@@ -29,6 +29,7 @@ export const siteMono = localFont({
   weight: "100 800",
   variable: "--font-site-mono",
   display: "swap",
+  preload: false, // small labels only; leaves the connection free for the headline and hero image
   fallback: ["ui-monospace", "SFMono-Regular", "Menlo", "monospace"],
 });
 

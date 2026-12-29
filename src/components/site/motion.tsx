@@ -1,6 +1,6 @@
 "use client";
 
-import { Children, isValidElement, useEffect, useRef, useState, type ElementType, type ReactNode } from "react";
+import { Children, Fragment, isValidElement, useEffect, useRef, useState, type ElementType, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { animate, motion, useInView, useMotionValueEvent, useReducedMotion, useScroll, useTransform, type MotionValue } from "motion/react";
 
@@ -53,9 +53,9 @@ export function RevealLines({ lines, className, delay = 0, as = "h2", play }: { 
   const shown = play ?? inView;
   const Tag = as as ElementType;
   return <Tag ref={ref} className={className}>
-    {lines.map((line, index) => <span key={index} style={{ display: "block", overflow: "hidden", paddingBottom: "0.08em", marginBottom: "-0.08em" }}>
+    {lines.map((line, index) => <Fragment key={index}>{index > 0 && " "}<span style={{ display: "block", overflow: "hidden", paddingBottom: "0.08em", marginBottom: "-0.08em" }}>
       <motion.span style={{ display: "block" }} initial={reduce ? false : { y: "105%" }} animate={shown || reduce ? { y: "0%" } : { y: "105%" }} transition={{ duration: 1.05, delay: delay + index * 0.09, ease: EASE }}>{line}</motion.span>
-    </span>)}
+    </span></Fragment>)}
   </Tag>;
 }
 

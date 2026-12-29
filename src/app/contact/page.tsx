@@ -7,18 +7,18 @@ import { SiteRoot } from "@/components/site/SiteRoot";
 import { IndustrialShell } from "@/components/marketing/design-preview/IndustrialChrome";
 import { getQuoteProductOptions } from "@/lib/marketing/quoteProductOptions";
 import { marketingAsset } from "@/lib/marketing/data";
-import { absoluteUrl, COMPANY_ADDRESS, COMPANY_EMAIL } from "@/lib/seo/site";
+import { absoluteUrl, COMPANY_ADDRESS, COMPANY_EMAIL, OG_IMAGES } from "@/lib/seo/site";
 import styles from "@/components/marketing/design-preview/public-pages.module.css";
 
 export const metadata: Metadata = {
-  title: "Contact ExEC",
+  title: "Contact Our Flameproof Equipment Team in Vapi",
   description: "Contact ExEC in Vapi, Gujarat for flameproof product selection, quotations, technical support and custom hazardous-area panel requirements.",
   alternates: { canonical: "/contact" },
   openGraph: {
     title: "Contact ExEC",
     description: "Share your hazardous-area requirement with the ExEC sales and engineering team.",
     url: absoluteUrl("/contact"),
-    type: "website",
+    type: "website", images: OG_IMAGES,
   },
 };
 

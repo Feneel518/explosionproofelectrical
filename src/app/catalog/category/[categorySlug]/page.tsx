@@ -5,16 +5,23 @@ import { ArrowLeft, ArrowUpRight } from "lucide-react";
 import { SiteRoot } from "@/components/site/SiteRoot";
 import { IndustrialShell } from "@/components/marketing/design-preview/IndustrialChrome";
 import { CatalogCard } from "@/components/marketing/design-preview/CatalogCard";
-import { getCatalogCategory } from "@/lib/marketing/catalog";
+import { getCatalogCategory, getCatalogIndexEntries } from "@/lib/marketing/catalog";
 import { getBuyerGuideSlugsForCategory } from "@/lib/marketing/buyer-guide-posts";
 import { getPublishedBlogPosts } from "@/lib/marketing/blog";
-import { absoluteUrl, SITE_NAME } from "@/lib/seo/site";
+import { absoluteUrl, SITE_NAME, OG_IMAGES } from "@/lib/seo/site";
 import styles from "@/components/marketing/design-preview/catalog.module.css";
 import { getCategoryLanding } from "@/lib/seo/categories";
 import { getKnowledgeArticle } from "@/lib/marketing/knowledge";
 import { JsonLd } from "@/components/seo/JsonLd";
 
-export const dynamic = "force-dynamic";
+// Served from cache and refreshed at most every 60 s, so dashboard changes appear within a minute.
+export const revalidate = 60;
+
+/** Pre-build every published page; new ones render on first visit, then cache. */
+export async function generateStaticParams() {
+  const { categories } = await getCatalogIndexEntries();
+  return categories.map(({ slug }) => ({ categorySlug: slug }));
+}
 type Props = { params: Promise<{ categorySlug: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -22,7 +29,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   if (!data) return { title: "Category not found", robots: { index: false } };
   const title = `${data.category.name} Manufacturer in India`;
   const description = getCategoryLanding(data.category.slug)?.description || `Explore ExEC ${data.category.name.toLowerCase()}. Compare available products and request technical specifications from our Vapi engineering team.`;
-  return { title, description, robots: data.products.length ? undefined : { index: false, follow: true }, alternates: { canonical: `/catalog/category/${data.category.slug}` }, openGraph: { title: `${title} | ExEC`, description, url: absoluteUrl(`/catalog/category/${data.category.slug}`), type: "website" } };
+  return { title, description, robots: data.products.length ? undefined : { index: false, follow: true }, alternates: { canonical: `/catalog/category/${data.category.slug}` }, openGraph: { title: `${title} | ExEC`, description, url: absoluteUrl(`/catalog/category/${data.category.slug}`), type: "website", images: OG_IMAGES } };
 }
 
 export default async function CatalogCategoryPage({ params }: Props) {

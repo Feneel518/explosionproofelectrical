@@ -5,7 +5,7 @@ import { ArrowDownRight, ArrowUpRight } from "lucide-react";
 import { SiteRoot } from "@/components/site/SiteRoot";
 import { IndustrialShell } from "@/components/marketing/design-preview/IndustrialChrome";
 import { marketingAsset } from "@/lib/marketing/data";
-import { absoluteUrl } from "@/lib/seo/site";
+import { absoluteUrl, OG_IMAGES } from "@/lib/seo/site";
 import { ProductDiagram } from "@/components/site/ProductDiagram";
 import { DrawingLibrary } from "@/components/marketing/design-preview/DrawingLibrary";
 import styles from "@/components/marketing/design-preview/public-pages.module.css";
@@ -18,7 +18,7 @@ export const metadata: Metadata = {
     title: "Flameproof Engineering | ExEC",
     description: "Hazardous-area equipment engineered around the real application—from specification through testing.",
     url: absoluteUrl("/engineering"),
-    type: "website",
+    type: "website", images: OG_IMAGES,
   },
 };
 

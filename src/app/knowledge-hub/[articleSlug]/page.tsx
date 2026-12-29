@@ -5,7 +5,7 @@ import { ArrowUpRight } from "lucide-react";
 import { SiteRoot } from "@/components/site/SiteRoot";
 import { IndustrialShell } from "@/components/marketing/design-preview/IndustrialChrome";
 import { getKnowledgeArticle, knowledgeArticles } from "@/lib/marketing/knowledge";
-import { absoluteUrl, SITE_NAME } from "@/lib/seo/site";
+import { absoluteUrl, SITE_NAME, OG_IMAGES } from "@/lib/seo/site";
 import styles from "../knowledge.module.css";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { getCategoryLanding } from "@/lib/seo/categories";
@@ -23,7 +23,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     title: article.title,
     description: article.description,
     alternates: { canonical: `/knowledge-hub/${article.slug}` },
-    openGraph: { title: `${article.title} | ExEC`, description: article.description, url: absoluteUrl(`/knowledge-hub/${article.slug}`), type: "article", modifiedTime: article.updatedAt },
+    openGraph: { title: `${article.title} | ExEC`, description: article.description, url: absoluteUrl(`/knowledge-hub/${article.slug}`), type: "article", images: OG_IMAGES, modifiedTime: article.updatedAt },
   };
 }
 

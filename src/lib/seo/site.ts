@@ -41,6 +41,9 @@ export function absoluteUrl(path = "/") {
   return `${SITE_URL}${path}`;
 }
 
+/** Share image for pages that set their own openGraph block (Next.js does not merge the default in). */
+export const OG_IMAGES = [{ url: "/opengraph-image", width: 1200, height: 630, alt: `${SITE_NAME} — flameproof electrical equipment manufacturer` }];
+
 export function organizationSchema() {
   return { "@context": "https://schema.org", "@graph": [
     { "@type": "Organization", "@id": absoluteUrl("/#organization"), name: SITE_NAME, alternateName: SITE_SHORT_NAME, url: absoluteUrl("/"), logo: absoluteUrl("/marketing/Logo.png"), email: COMPANY_EMAIL, address: { "@type": "PostalAddress", ...COMPANY_ADDRESS }, areaServed: { "@type": "Country", name: "India" }, knowsAbout: ["Flameproof enclosures", "Explosion-proof electrical equipment", "Hazardous-area lighting", "Flameproof junction boxes", "Electrical control panels"] },

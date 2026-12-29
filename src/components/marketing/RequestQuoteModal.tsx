@@ -18,14 +18,16 @@ export function RequestQuoteModal({
   contentClassName,
   triggerLabel = "Request a quote",
   triggerClassName,
+  defaultOpen,
 }: {
   productOptions: string[];
   contentClassName?: string;
   triggerLabel?: string;
   triggerClassName?: string;
+  defaultOpen?: boolean;
 }) {
   return (
-    <Dialog>
+    <Dialog defaultOpen={defaultOpen}>
       <DialogTrigger asChild>
         <button type="button" className={cn(styles.trigger, triggerClassName)}>
           {triggerLabel} <ArrowUpRight size={17} aria-hidden="true" />

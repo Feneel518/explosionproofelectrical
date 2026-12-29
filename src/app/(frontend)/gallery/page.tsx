@@ -3,7 +3,7 @@ import Image from "next/image";
 
 import { prisma } from "@/lib/prisma/db";
 import { catalogProductName, catalogVariantName } from "@/lib/products/catalogNames";
-import { SITE_NAME, SITE_URL } from "@/lib/seo/site";
+import { OG_IMAGES, SITE_NAME, SITE_URL } from "@/lib/seo/site";
 
 export const dynamic = "force-dynamic";
 
@@ -19,6 +19,7 @@ export const metadata: Metadata = {
     description:
       "Product image gallery of flameproof and explosion-proof electrical solutions.",
     url: `${SITE_URL}/gallery`,
+    images: OG_IMAGES,
   },
 };
 

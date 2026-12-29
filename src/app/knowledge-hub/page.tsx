@@ -5,7 +5,7 @@ import { SiteRoot } from "@/components/site/SiteRoot";
 import { IndustrialShell } from "@/components/marketing/design-preview/IndustrialChrome";
 import { KnowledgeLibrary } from "./KnowledgeLibrary";
 import { knowledgeArticles } from "@/lib/marketing/knowledge";
-import { absoluteUrl } from "@/lib/seo/site";
+import { absoluteUrl, OG_IMAGES } from "@/lib/seo/site";
 import styles from "./hub.module.css";
 
 export const metadata: Metadata = {
@@ -15,7 +15,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: "Engineering Knowledge Centre | ExEC",
     description: "From the first Ex marking to a better equipment specification. A practical hazardous-area reference library.",
-    url: absoluteUrl("/knowledge-hub"), type: "website",
+    url: absoluteUrl("/knowledge-hub"), type: "website", images: OG_IMAGES,
   },
 };
 

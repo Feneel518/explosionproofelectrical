@@ -8,7 +8,9 @@ const nextConfig: NextConfig = {
     ];
   },
   async headers() {
-    return [{ source: "/design-preview/:path*", headers: [{ key: "X-Robots-Tag", value: "noindex, follow" }] }];
+    // Images and models in public/ are otherwise re-checked on every visit.
+    const assets = ["marketing", "asset", "models"].map((folder) => ({ source: `/${folder}/:path*`, headers: [{ key: "Cache-Control", value: "public, max-age=604800, stale-while-revalidate=2592000" }] }));
+    return [...assets, { source: "/design-preview/:path*", headers: [{ key: "X-Robots-Tag", value: "noindex, follow" }] }];
   },
   serverExternalPackages: ["@node-rs/argon2", "pdfkit", "pdf-parse", "playwright-core", "@sparticuz/chromium"],
   outputFileTracingIncludes: {
@@ -18,6 +20,10 @@ const nextConfig: NextConfig = {
     "/api/catalog/pdf": ["./public/catalog/**/*", "./public/asset/**/*", "./public/marketing/**/*"],
   },
   images: {
+    // Smallest modern format the browser accepts; optimised copies are cached for 31 days
+    // (uploaded files get new URLs when they change).
+    formats: ["image/avif", "image/webp"],
+    minimumCacheTTL: 2678400,
     remotePatterns: [
       {
         protocol: "https",

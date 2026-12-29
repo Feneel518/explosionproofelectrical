@@ -4,6 +4,7 @@ import { cache } from "react";
 import { catalogProductName, catalogVariantName } from "@/lib/products/catalogNames";
 import { gasGroupLabel, isNonHazardousProduct, publishedZones, safeTechnicalDescription, technicalDataIssues } from "@/lib/products/technical-data";
 import { getCategoryLanding, matchesLanding } from "@/lib/seo/categories";
+import { productDescription } from "./product-description";
 
 export type CatalogFilterOption = {
   label: string;
@@ -267,7 +268,7 @@ function toCatalogProductCard(
     group: product.certificationVerifiedAt && product.certificationReference ? product.certificationMarking || "" : "",
     type: variant?.typeNumber?.trim() || product.flpType?.trim() || "EXEC",
     filter: product.category.slug,
-    description: safeTechnicalDescription(product.shortDesc, product) || `Explore ${catalogProductName(product).toLowerCase()} from our ${product.category.name.toLowerCase()} range.`,
+    description: safeTechnicalDescription(product.shortDesc, product) || productDescription(catalogProductName(product), product),
     variantCount: product.variants.length,
     searchText: product.variants.map((item) => [item.variant, catalogVariantName(item), item.typeNumber, item.sku, item.rating].filter(Boolean).join(" ")).join(" "),
   };
@@ -282,7 +283,7 @@ export function toCatalogProductDetail(
     categorySlug: product.category.slug,
     description:
       safeTechnicalDescription(product.shortDesc, product) ||
-      `Explore ${catalogProductName(product).toLowerCase()} from our ${product.category.name.toLowerCase()} range. Speak with our team about your application and specification.`,
+      productDescription(catalogProductName(product), product, true),
     longDescription: safeTechnicalDescription(product.longDesc, product),
     flpType: product.flpType,
     protection: formatProtectionLabel(product.protection),

@@ -15,12 +15,15 @@ import { replyDefaults } from "@/lib/gmail/replyDefaults";
 import { cn } from "@/lib/utils";
 import { useGmailNotifications } from "./GmailNotificationsProvider";
 import { mailRequest } from "./mailClient";
+import { mailCategories, mailCategoryLabels, type MailCategory } from "@/lib/gmail/category";
+import { setGmailCategoryAction } from "@/lib/actions/dashboard/gmail/draftActions";
+import { GmailDraftSuggestion } from "./GmailDraftSuggestion";
 import { GmailSalesLinksPanel } from "./GmailSalesLinksPanel";
 import { GmailPdfOrderImport } from "./GmailPdfOrderImport";
 import { attachmentUrl, fileSize } from "./GmailInboxControls";
 import { GmailComposer, newDraft, sendWithUndo, signatureBody, type ComposeDraft, type ComposeMode } from "./GmailComposer";
 import {
-  addressesIn, fullDate, gmailControls, gmailIconButton, gmailMenu, gmailPillButton, ignoreShortcut, MailAvatar, MailLabel, messageDate, recipientSummary, senderParts, splitQuoted, statusLabel, statusTone,
+  addressesIn, categoryColor, CategoryTag, fullDate, gmailControls, gmailIconButton, gmailMenu, gmailPillButton, ignoreShortcut, MailAvatar, MailLabel, messageDate, recipientSummary, senderParts, splitQuoted, statusLabel, statusTone,
 } from "./gmailUi";
 
 type Message = GmailConversation["messages"][number];
@@ -194,7 +197,7 @@ export function GmailConversationPane({ id, mailbox, canSend, row, position, onB
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
   // Changes made here win over a response that was requested before them.
-  const local = useRef<{ starred?: boolean; status?: GmailConversation["status"]; internalNote?: string }>({});
+  const local = useRef<{ starred?: boolean; status?: GmailConversation["status"]; internalNote?: string; category?: string }>({});
   const opened = useRef<Promise<unknown>>(Promise.resolve());
   const onOpenedRef = useRef(onOpened);
   useEffect(() => { onOpenedRef.current = onOpened; });
@@ -255,6 +258,21 @@ export function GmailConversationPane({ id, mailbox, canSend, row, position, onB
       toast.error("Could not save this change. Please try again.");
     } });
   }, [id, cache, onChanged, onPatch]);
+
+  const changeCategory = (category: MailCategory) => {
+    const before = data?.category ?? null;
+    const apply = (value: string | null) => {
+      local.current = { ...local.current, category: value ?? undefined };
+      cache.patch([id], { category: value });
+      setData(previous => previous ? { ...previous, category: value } : previous);
+    };
+    apply(category);
+    startTransition(async () => {
+      try { await setGmailCategoryAction(id, category); setSalesRevision(value => value + 1); }
+      catch { apply(before); toast.error("Could not change the tag. Please try again."); }
+      onChanged();
+    });
+  };
 
   const startReply = useCallback(async (mode: ReplyMode, message: Message, keep?: ComposeDraft) => {
     let defaults: { to: string[]; cc: string[]; subject: string };
@@ -342,6 +360,10 @@ export function GmailConversationPane({ id, mailbox, canSend, row, position, onB
         <div className="flex items-start gap-3 py-4 pl-4 pr-4 sm:pl-[72px] sm:pr-6">
           <h2 className="min-w-0 flex-1 break-words text-[22px] leading-7 text-(--gm-text) [overflow-wrap:anywhere]">{data.subject}
             <span className="ml-2 inline-flex translate-y-[-3px] flex-wrap gap-1 align-middle">
+              <DropdownMenu><DropdownMenuTrigger asChild><button type="button" disabled={pending} aria-label="Change tag" title="Change tag" className="inline-flex items-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--gm-primary)">{data.category ? <CategoryTag category={data.category} /> : <MailLabel>Add tag</MailLabel>}</button></DropdownMenuTrigger>
+                <DropdownMenuContent align="start" className={gmailMenu}><DropdownMenuLabel>Tag this email as</DropdownMenuLabel><DropdownMenuGroup>
+                  {mailCategories.map(category => <DropdownMenuItem key={category} onSelect={() => changeCategory(category)}><Check className={cn(data.category !== category && "invisible")} /><span className="size-2.5 rounded-full" style={{ background: categoryColor[category] }} aria-hidden="true" />{mailCategoryLabels[category]}</DropdownMenuItem>)}
+                </DropdownMenuGroup></DropdownMenuContent></DropdownMenu>
               {data.status !== "NEW" && <MailLabel tone={statusTone[data.status]}>{statusLabel[data.status]}</MailLabel>}
               {row?.links.map(link => <MailLabel key={link} tone="blue">{link}</MailLabel>)}
             </span>
@@ -349,6 +371,7 @@ export function GmailConversationPane({ id, mailbox, canSend, row, position, onB
           <button type="button" className={cn(gmailIconButton, "size-9")} disabled={pending} aria-pressed={data.starred} aria-label={data.starred ? "Unstar conversation" : "Star conversation"} title={data.starred ? "Starred (s)" : "Not starred (s)"} onClick={() => update({ starred: !data.starred })}><Star className={cn(data.starred && "fill-[#fbbc04] text-[#fbbc04]")} /></button>
           <a href={gmailUrl} target="_blank" rel="noopener noreferrer" className={cn(gmailIconButton, "size-9")} aria-label="Open in Gmail" title="Open in Gmail"><ExternalLink /></a>
         </div>
+        <GmailDraftSuggestion key={`suggestion-${id}-${salesRevision}`} id={id} onChanged={refreshLinks} />
         {data.warning && <p role="status" className="mx-4 mb-3 rounded-lg bg-[#fef7e0] px-4 py-3 text-sm leading-6 text-(--gm-text) sm:ml-[72px] sm:mr-6">{data.warning}</p>}
         {checkFailed ? <p role="status" className="mx-4 mb-3 flex flex-wrap items-center gap-x-3 rounded-lg bg-[#fef7e0] px-4 py-3 text-sm leading-6 text-[#1f1f1f] sm:ml-[72px] sm:mr-6">Showing the saved copy. Gmail could not be checked for {data.partial ? "files and other messages" : "newer replies"}.<button type="button" className="font-medium text-[#0b57d0] hover:underline" onClick={() => setRevision(value => value + 1)}>Try again</button></p>
           : data.partial && <p role="status" className="px-4 pb-3 text-xs text-(--gm-muted) sm:pl-[72px]">Loading formatting, files and earlier messages…</p>}

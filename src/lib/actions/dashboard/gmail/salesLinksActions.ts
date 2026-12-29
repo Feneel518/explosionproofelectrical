@@ -6,6 +6,7 @@ import { hasPermission } from "@/lib/check/permissionPolicy";
 import { insertCustomer } from "@/lib/customers/insertCustomer";
 import { prisma } from "@/lib/prisma/db";
 import { createGmailSalesDraft } from "@/lib/gmail/salesDraft";
+import { fillPreparedDraft, findBuyer, readyPreparation, setOrderReference } from "@/lib/gmail/fillDraft";
 import { findGmailCustomers } from "@/lib/gmail/findCustomer";
 import { gmailCustomerDetails } from "@/lib/gmail/customerDetails";
 import { CustomerSchema, type CustomerSchemaRequest } from "@/lib/validators/dashboard/customers/CustomerValidator";
@@ -109,6 +110,8 @@ export async function createSalesDraftFromGmailAction(id: string, kind: RecordTy
     if (quotations.length === 1 && quotations[0].quotationId) {
       const result = await createDraftSalesOrderAction(quotations[0].quotationId);
       if (!result.ok) throw new Error(result.message);
+      const prepared = await readyPreparation(prisma, user.id, message.threadId, kind);
+      if (prepared) await setOrderReference(prisma, result.id, prepared, user.id);
       return { id: result.id, href: `/dashboard/sales/orders/${result.id}/edit`, reused: false };
     }
   }
@@ -116,7 +119,11 @@ export async function createSalesDraftFromGmailAction(id: string, kind: RecordTy
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       return await prisma.$transaction(async tx => {
-        return createGmailSalesDraft(tx, user.id, message, kind);
+        const prepared = await readyPreparation(tx, user.id, message.threadId, kind);
+        const buyer = prepared?.buyerName ? await findBuyer(tx, prepared.buyerName) : null;
+        const draft = await createGmailSalesDraft(tx, user.id, message, kind, { buyer });
+        if (prepared) await fillPreparedDraft(tx, kind, draft.id, prepared, user.id);
+        return draft;
       }, { timeout: 20_000 });
     } catch (error) {
       if (attempt < 2 && error && typeof error === "object" && "code" in error && error.code === "P2002") continue;

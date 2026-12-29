@@ -27,6 +27,7 @@ import {
 
 import SalesOrderHeaderTab from "./Form/SalesOrderHeaderTab";
 import SalesOrderItemsTab from "./Form/SalesOrderItemsTab";
+import { confirmDraftPrices, DraftPriceCheck } from "../DraftPriceCheck";
 import { formatFinancialDocumentNumber } from "@/lib/helpers/globalHelpers/financialYear";
 
 interface SalesOrderFormNewProps {
@@ -279,7 +280,7 @@ const SalesOrderFormNew: FC<SalesOrderFormNewProps> = ({
   }
 
   async function onFinalize() {
-    if (!salesOrderId) return;
+    if (!salesOrderId || !confirmDraftPrices(form.getValues("items"))) return;
 
     setIsFinalizing(true);
     try {
@@ -705,6 +706,14 @@ const SalesOrderFormNew: FC<SalesOrderFormNewProps> = ({
 
         <Form {...form}>
           <form className="w-full" onSubmit={form.handleSubmit(onFinalize)}>
+            <DraftPriceCheck
+              form={form}
+              kind="ORDER"
+              onRemove={removeItem}
+              onCustomerChange={(id) => void applyCustomerToHeader(id)}
+              onFinalize={() => void onFinalize()}
+              finalizing={isFinalizing}
+            />
             <Tabs defaultValue="header" className="w-full">
               <TabsList className="h-12 gap-4">
                 <TabsTrigger value="header">Header</TabsTrigger>

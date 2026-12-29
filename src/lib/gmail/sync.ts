@@ -4,6 +4,7 @@ import { buildGmailSearch, exchangeGmailToken, upgradeDefaultGmailQuery } from "
 import { getMatchingGmailMessages } from "./messages";
 import { gmailGet, GmailApiError } from "./google";
 import { parseGmailMessage, type GmailMessage } from "./mime";
+import { tagMail } from "./tagMail";
 
 export async function syncGmail(userId: string, { rescan = false }: { rescan?: boolean } = {}) {
   let connection = await prisma.gmailConnection.findUnique({ where: { userId } });
@@ -62,6 +63,8 @@ export async function syncGmail(userId: string, { rescan = false }: { rescan?: b
       });
       for (const { id, ...content } of indexed) await tx.gmailNotification.updateMany({ where: { id, userId }, data: { ...content, contentIndexedAt: now } });
     }, { timeout: 20_000 });
+    // A tag is a convenience: failing to add one must not report the mail check as failed.
+    await tagMail(userId).catch(error => console.error("Mail tagging failed", error instanceof Error ? error.name : "unknown"));
   } catch (error) {
     await prisma.gmailConnection.updateMany({ where: { userId, connectedAt: connection.connectedAt, syncLeaseUntil }, data: {
       lastSyncError: error instanceof GmailApiError ? error.message : "Email sync failed. Try again, or reconnect Gmail if access has expired.",

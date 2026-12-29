@@ -1,11 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import {
-  Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, EllipsisVertical, FileText, Inbox, Keyboard, Link2Off, Mail, MailOpen, Menu, Paperclip,
-  Moon, Pencil, RotateCw, Search, Sun, ShoppingCart, SlidersHorizontal, Star, Tag, X,
+  Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, EllipsisVertical, FilePlus2, FileText, Inbox, Keyboard, Link2Off, Mail, MailOpen, Menu, Paperclip,
+  Moon, Pencil, RotateCw, Search, Sun, ShoppingBag, ShoppingCart, SlidersHorizontal, Star, Tag, X,
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -13,29 +13,33 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { updateGmailMessagesAction, type GmailBulkPatch, type InboxFilters, type InboxPageData } from "@/lib/actions/dashboard/gmail/messageActions";
-import { markAllGmailNotificationsReadAction } from "@/lib/actions/dashboard/gmail/inboxActions";
+import { mailCategories, mailCategoryLabels, type MailCategory } from "@/lib/gmail/category";
+import { createSalesDraftFromGmailAction } from "@/lib/actions/dashboard/gmail/salesLinksActions";
+import { markAllGmailNotificationsReadAction, setGmailAutoPrepareAction } from "@/lib/actions/dashboard/gmail/inboxActions";
 import { useGmailNotifications } from "./GmailNotificationsProvider";
 import { mailRequest, patchPage } from "./mailClient";
 import { GmailInboxSettings } from "./GmailInboxSettings";
 import { GmailConversationPane } from "./GmailConversationPane";
 import { InboxSelect } from "./GmailInboxControls";
 import { ComposeWindow, newDraft, sendWithUndo, type ComposeDraft } from "./GmailComposer";
-import { gmailControls, gmailIconButton, gmailMenu, ignoreShortcut, listDate, MailAvatar, MailLabel, mailPalette, senderParts, statusLabel, statusTone, type MailTheme } from "./gmailUi";
+import { categoryColor, CategoryTag, gmailControls, gmailIconButton, gmailMenu, ignoreShortcut, listDate, MailAvatar, MailLabel, mailPalette, senderParts, statusLabel, statusTone, type MailTheme } from "./gmailUi";
 
-type View = "ALL" | "STARRED" | "UNREAD" | "QUOTATION" | "ORDER";
+type View = "ALL" | "STARRED" | "UNREAD" | "NEEDS_QUOTATION" | "NEEDS_ORDER" | "QUOTATION" | "ORDER";
 type Row = InboxPageData["messages"][number];
-const initialFilters: InboxFilters = { search: "", sender: "", read: "ALL", status: "ALL", attachment: false, starred: false, linked: "ALL", salesView: "ALL", from: "", to: "", page: 1 };
+const initialFilters: InboxFilters = { search: "", sender: "", read: "ALL", status: "ALL", attachment: false, starred: false, linked: "ALL", salesView: "ALL", category: "ALL", needs: "ALL", from: "", to: "", page: 1 };
 const views: { id: View; label: string; icon: typeof Inbox; empty: string }[] = [
   { id: "ALL", label: "Inbox", icon: Inbox, empty: "Your inbox is empty. Customer orders and enquiries appear here when mail is checked." },
   { id: "STARRED", label: "Starred", icon: Star, empty: "No starred messages. Stars let you give messages a special status to make them easier to find." },
   { id: "UNREAD", label: "Unread", icon: Mail, empty: "No unread messages. You’re all caught up." },
+  { id: "NEEDS_QUOTATION", label: "Needs quotation", icon: FilePlus2, empty: "Nothing is waiting for a quotation. Enquiries from the last 30 days without a quotation appear here." },
+  { id: "NEEDS_ORDER", label: "Needs order", icon: ShoppingBag, empty: "Nothing is waiting for a sales order. Purchase orders from the last 30 days without an order appear here." },
   { id: "QUOTATION", label: "Quotations", icon: FileText, empty: "No quotation conversations yet. Enquiries, RFQs and mail linked to a quotation appear here." },
   { id: "ORDER", label: "Sales orders", icon: ShoppingCart, empty: "No sales-order conversations yet. Purchase orders and mail linked to an order appear here." },
 ];
-const viewFilters = (view: View): InboxFilters => ({ ...initialFilters, read: view === "UNREAD" ? "UNREAD" : "ALL", starred: view === "STARRED", salesView: view === "QUOTATION" || view === "ORDER" ? view : "ALL" });
+const viewFilters = (view: View): InboxFilters => ({ ...initialFilters, read: view === "UNREAD" ? "UNREAD" : "ALL", starred: view === "STARRED", salesView: view === "QUOTATION" || view === "ORDER" ? view : "ALL", needs: view === "NEEDS_QUOTATION" ? "QUOTATION" : view === "NEEDS_ORDER" ? "ORDER" : "ALL" });
 // One key per distinct list, whatever order the filters were set in.
 const listKey = (filters: InboxFilters) => JSON.stringify({ ...initialFilters, ...filters });
-const viewOf = (filters: InboxFilters): View => filters.starred ? "STARRED" : filters.read === "UNREAD" ? "UNREAD" : (filters.salesView as View) || "ALL";
+const viewOf = (filters: InboxFilters): View => filters.starred ? "STARRED" : filters.read === "UNREAD" ? "UNREAD" : filters.needs === "QUOTATION" ? "NEEDS_QUOTATION" : filters.needs === "ORDER" ? "NEEDS_ORDER" : (filters.salesView as View) || "ALL";
 const shortcuts: [string, string][] = [
   ["c", "Compose"], ["/", "Search mail"], ["j / k", "Older / newer conversation"], ["o or Enter", "Open conversation"], ["u", "Back to the list"],
   ["x", "Select conversation"], ["s", "Star or unstar"], ["e", "Mark as done"], ["Shift + i", "Mark as read"], ["Shift + u", "Mark as unread"],
@@ -70,6 +74,7 @@ function NavItem({ icon: Icon, label, active, count, collapsed, onClick, tone }:
 
 export function GmailInbox({ outcome, initial = null }: { outcome?: string; initial?: InboxPageData | null }) {
   const params = useSearchParams();
+  const router = useRouter();
   const openId = params.get("message");
   const { data, loading: connectionLoading, error: syncError, refresh, refreshState, cache } = useGmailNotifications();
   const [filters, setFilters] = useState<InboxFilters>(initialFilters);
@@ -113,6 +118,7 @@ export function GmailInbox({ outcome, initial = null }: { outcome?: string; init
     filters.sender ? { key: "sender", label: `From: ${filters.sender}`, clear: { sender: "" } } : null,
     filters.from || filters.to ? { key: "date", label: filters.from && filters.to ? `${filters.from} – ${filters.to}` : filters.from ? `After ${filters.from}` : `Before ${filters.to}`, clear: { from: "", to: "" } } : null,
     filters.status !== "ALL" ? { key: "status", label: statusLabel[filters.status as keyof typeof statusLabel], clear: { status: "ALL" as const } } : null,
+    filters.category && filters.category !== "ALL" ? { key: "category", label: `Tag: ${mailCategoryLabels[filters.category]}`, clear: { category: "ALL" as const } } : null,
     filters.linked !== "ALL" ? { key: "linked", label: filters.linked === "LINKED" ? "Linked to sales" : "Not linked yet", clear: { linked: "ALL" as const } } : null,
     filters.attachment ? { key: "attachment", label: "Has attachment", clear: { attachment: false } } : null,
   ].filter((chip): chip is NonNullable<typeof chip> => !!chip);
@@ -290,6 +296,20 @@ export function GmailInbox({ outcome, initial = null }: { outcome?: string; init
     });
   }, [messages, reload, patchUntilSaved]);
 
+  /** A prepared draft opens at its prices; otherwise the email opens with the choice at the top. */
+  const startDraft = (row: Row) => {
+    if (!row.suggest?.ready) { openMessage(row.id); return; }
+    const { kind } = row.suggest;
+    startTransition(async () => {
+      try { const record = await createSalesDraftFromGmailAction(row.id, kind); router.push(record.href); reload(); }
+      catch { toast.error("Could not open the draft. Please try again."); }
+    });
+  };
+  const chooseAutoPrepare = (enabled: boolean) => startTransition(async () => {
+    try { await setGmailAutoPrepareAction(enabled); await refreshState(); toast(enabled ? "New enquiries and orders will be prepared automatically." : "You can turn this on later in Mailbox settings."); }
+    catch { toast.error("Could not save this setting. Please try again."); }
+  });
+
   const selectedIds = messages.filter(message => selected.has(message.id)).map(message => message.id);
   const selectedRows = messages.filter(message => selected.has(message.id));
   const plural = (count: number) => count === 1 ? "Conversation" : `${count} conversations`;
@@ -363,9 +383,12 @@ export function GmailInbox({ outcome, initial = null }: { outcome?: string; init
       </button>
     </div>
     {views.map(item => <NavItem key={item.id} icon={item.icon} label={item.label} collapsed={collapsed} onClick={() => selectView(item.id)}
-      active={view === item.id && filters.status === "ALL" && filters.linked === "ALL" && !filters.attachment}
-      count={item.id === "ALL" || item.id === "UNREAD" ? data?.unreadCount : undefined} />)}
-    {!collapsed && <h2 className="px-6 pb-1 pt-4 text-base font-medium text-(--gm-text)">Labels</h2>}
+      active={view === item.id && filters.status === "ALL" && filters.linked === "ALL" && filters.category === "ALL" && !filters.attachment}
+      count={item.id === "ALL" || item.id === "UNREAD" ? data?.unreadCount : item.id === "NEEDS_QUOTATION" ? data?.needs?.quotation : item.id === "NEEDS_ORDER" ? data?.needs?.order : undefined} />)}
+    {!collapsed && <h2 className="px-6 pb-1 pt-4 text-base font-medium text-(--gm-text)">Tags</h2>}
+    {collapsed && <span className="mx-auto my-2 h-px w-8 bg-(--gm-border)" aria-hidden="true" />}
+    {mailCategories.map((category: MailCategory) => <NavItem key={category} icon={Tag} label={mailCategoryLabels[category]} collapsed={collapsed} tone={categoryColor[category]} active={view === "ALL" && filters.category === category} onClick={() => selectLabel({ category })} />)}
+    {!collapsed && <h2 className="px-6 pb-1 pt-4 text-base font-medium text-(--gm-text)">Status</h2>}
     {collapsed && <span className="mx-auto my-2 h-px w-8 bg-(--gm-border)" aria-hidden="true" />}
     {(["NEW", "IN_PROGRESS", "DONE"] as const).map(status => <NavItem key={status} icon={Tag} label={statusLabel[status]} collapsed={collapsed} tone={{ NEW: "#1a73e8", IN_PROGRESS: "#f9ab00", DONE: "#1e8e3e" }[status]}
       active={view === "ALL" && filters.status === status} onClick={() => selectLabel({ status })} />)}
@@ -379,6 +402,10 @@ export function GmailInbox({ outcome, initial = null }: { outcome?: string; init
   const emptyText = !data?.connection ? "Connect Gmail to read customer orders and enquiries here."
     : hasFilters ? "No messages matched your search. Try other words or clear the filters." : views.find(item => item.id === view)!.empty;
   const notices: ReactNode[] = [
+    data?.connection && data.connection.autoPrepareDrafts === null ? <div key="prepare" className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg bg-(--gm-app) px-4 py-3 text-sm text-(--gm-text)">
+      <p className="min-w-60 flex-1 leading-6"><span className="font-medium">Have drafts ready before you open the email?</span> New enquiries, purchase orders and their PDFs are read by the AI reader, which sends their contents to the AI service and uses AI credits. You check items and prices before finalizing.</p>
+      <span className="flex gap-2"><button type="button" disabled={pending} onClick={() => chooseAutoPrepare(true)} className="h-9 rounded-full bg-(--gm-primary) px-5 font-medium text-(--gm-on-primary) hover:shadow disabled:opacity-60">Turn on</button><button type="button" disabled={pending} onClick={() => chooseAutoPrepare(false)} className="h-9 rounded-full px-4 font-medium text-(--gm-primary) hover:bg-(--gm-primary)/8">Not now</button></span>
+    </div> : null,
     outcome === "connected" && data?.connection ? <p key="ok" role="status" className="bg-[#e6f4ea] text-[#0d652d]">Gmail connected. Your customer conversations are ready.</p> : null,
     outcome === "failed" ? <p key="failed" role="alert" className="bg-[#fce8e6] text-[#b3261e]">Gmail could not be connected. Check Google access and try again in settings.</p> : null,
     syncError ? <p key="sync" role="alert" className="bg-[#fce8e6] text-[#b3261e]">{syncError}</p> : null,
@@ -426,9 +453,9 @@ export function GmailInbox({ outcome, initial = null }: { outcome?: string; init
     </div>
     {(filterChips.length > 0 || filters.search) && <div className="flex flex-wrap items-center gap-2 border-b border-(--gm-border) px-4 pb-2">
       {filterChips.map(chip => <button key={chip.key} type="button" onClick={() => change(chip.clear)} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-(--gm-active) pl-3 pr-2 text-sm text-(--gm-compose-text) hover:bg-(--gm-active-hover)">{chip.label}<X className="size-4" aria-label="Remove filter" /></button>)}
-      <button type="button" onClick={() => { setSearchText(""); change({ ...initialFilters, read: filters.read, starred: filters.starred, salesView: filters.salesView }); }} className="h-8 rounded-lg px-3 text-sm font-medium text-(--gm-primary) hover:bg-(--gm-primary)/8">Clear search</button>
+      <button type="button" onClick={() => { setSearchText(""); change({ ...initialFilters, read: filters.read, starred: filters.starred, salesView: filters.salesView, needs: filters.needs }); }} className="h-8 rounded-lg px-3 text-sm font-medium text-(--gm-primary) hover:bg-(--gm-primary)/8">Clear search</button>
     </div>}
-    {notices.length > 0 && <div className="flex flex-col gap-2 px-4 pb-2 [&>p]:rounded-lg [&>p]:px-4 [&>p]:py-2 [&>p]:text-sm">{notices}</div>}
+    {notices.length > 0 && <div className="flex flex-col gap-2 px-4 pb-2 [&>p]:rounded-lg [&>p]:px-4 [&>p]:py-2 [&>p]:text-sm" role="region" aria-label="Notices">{notices}</div>}
     {error && <div className="mx-4 mb-2 flex flex-wrap items-center gap-3 rounded-lg bg-[#fce8e6] px-4 py-2"><p role="alert" className="text-sm text-[#b3261e]">{error}</p><button type="button" className="text-sm font-medium text-(--gm-primary) hover:underline" onClick={() => setRevision(value => value + 1)}>Try again</button></div>}
     <div className="min-h-0 flex-1 overflow-y-auto border-t border-(--gm-border) [scrollbar-width:thin]" aria-busy={loading}>
       {!page && !error ? <ul aria-label="Loading conversations">{Array.from({ length: 10 }, (_, index) => <li key={index} className="flex h-10 items-center gap-4 border-b border-(--gm-border) px-4"><Skeleton className="size-4" /><Skeleton className="h-3 w-32" /><Skeleton className="h-3 flex-1" /><Skeleton className="h-3 w-12" /></li>)}</ul>
@@ -443,7 +470,12 @@ export function GmailInbox({ outcome, initial = null }: { outcome?: string; init
             const checked = selected.has(row.id);
             const unread = !row.read;
             const toggle = (value: boolean) => setSelected(previous => { const next = new Set(previous); if (value) next.add(row.id); else next.delete(row.id); return next; });
-            const labels = <>{row.status !== "NEW" && <MailLabel tone={statusTone[row.status]}>{statusLabel[row.status]}</MailLabel>}{row.links.slice(0, 2).map(link => <MailLabel key={link} tone="blue">{link}</MailLabel>)}</>;
+            const suggestion = row.suggest && <button type="button" disabled={pending} onClick={() => startDraft(row)} title={row.suggest.ready ? "Items are read. Open the draft and check the prices." : undefined}
+              className={cn("inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--gm-primary) disabled:opacity-60 [&_svg]:size-3.5", row.suggest.ready ? "bg-(--gm-primary) text-(--gm-on-primary) hover:shadow" : "border border-(--gm-outline) text-(--gm-primary) hover:bg-(--gm-primary)/8")}>
+              {row.suggest.kind === "QUOTATION" ? <FilePlus2 aria-hidden="true" /> : <ShoppingCart aria-hidden="true" />}
+              {row.suggest.reading ? "Reading items…" : row.suggest.ready ? `${row.suggest.kind === "QUOTATION" ? "Quotation" : "Order"} draft · ${row.suggest.ready} ${row.suggest.ready === 1 ? "item" : "items"}` : row.suggest.kind === "QUOTATION" ? "Create quotation" : "Create order"}
+            </button>;
+            const labels = <><CategoryTag category={row.category} />{row.status !== "NEW" && <MailLabel tone={statusTone[row.status]}>{statusLabel[row.status]}</MailLabel>}{row.links.slice(0, 2).map(link => <MailLabel key={link} tone="blue">{link}</MailLabel>)}</>;
             return <li key={row.id} id={`mail-row-${index}`} onMouseDown={() => setCursor(index)} onPointerEnter={() => warmSoon(row.id)} onPointerDown={() => void cache.warm(row.id)} onPointerLeave={() => window.clearTimeout(hoverTimer.current)}
               className={cn("group relative border-b border-(--gm-border) text-sm", checked ? "bg-(--gm-selected)" : unread ? "bg-(--gm-surface)" : "bg-(--gm-read)",
                 "md:hover:z-[1] md:hover:shadow-[inset_1px_0_0_#dadce0,inset_-1px_0_0_#dadce0,0_1px_2px_0_rgba(60,64,67,.3),0_1px_3px_1px_rgba(60,64,67,.15)]",
@@ -451,15 +483,18 @@ export function GmailInbox({ outcome, initial = null }: { outcome?: string; init
               {/* Desktop: one dense line, like Gmail's default density. */}
               <div className="hidden h-10 items-center md:flex">
                 <span className="flex shrink-0 items-center pl-2"><MailCheckbox label={`Select ${row.subject}`} checked={checked} onChange={toggle} /><StarButton starred={row.starred} onToggle={() => applyPatch([row.id], { starred: !row.starred })} /></span>
-                <button type="button" onClick={() => openMessage(row.id)} className="flex h-full min-w-0 flex-1 items-center gap-3 pl-1 pr-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-(--gm-primary)">
+                <button type="button" onClick={() => openMessage(row.id)} className="flex h-full min-w-0 flex-1 items-center gap-3 pl-1 pr-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-(--gm-primary)">
                   <span className={cn("w-[168px] shrink-0 truncate lg:w-[200px]", unread ? "font-bold text-(--gm-text)" : "text-(--gm-text)")} title={row.sender}>{sender.name}</span>
                   <span className="flex min-w-0 flex-1 items-center gap-1.5">
                     {labels}
                     <span className="min-w-0 flex-1 truncate"><span className={cn(unread ? "font-bold text-(--gm-text)" : "text-(--gm-text)")}>{row.subject || "(no subject)"}</span>{row.snippet && <span className="text-(--gm-muted)"> - {row.snippet}</span>}</span>
                   </span>
+                </button>
+                {suggestion}
+                <span onClick={() => openMessage(row.id)} className="flex h-full cursor-pointer items-center gap-3 pl-3 pr-4">
                   {row.hasAttachments && <Paperclip className="size-4 shrink-0 text-(--gm-muted)" aria-label="Has attachments" />}
                   <time suppressHydrationWarning dateTime={row.receivedAt} className={cn("w-[72px] shrink-0 text-right text-xs tabular-nums group-hover:invisible group-focus-within:invisible", unread ? "font-bold text-(--gm-text)" : "text-(--gm-muted)")}>{listDate(row.receivedAt)}</time>
-                </button>
+                </span>
                 <span className="absolute right-2 top-1 hidden items-center bg-inherit group-hover:flex group-focus-within:flex">
                   <button type="button" className={cn(gmailIconButton, "size-8 [&_svg]:size-[18px]")} aria-label="Mark as done" title="Mark as done" onClick={() => applyPatch([row.id], { status: row.status === "DONE" ? "NEW" : "DONE" }, row.status === "DONE" ? "Conversation moved back to New." : "Conversation marked as done.")}><CircleCheck className={cn(row.status === "DONE" && "text-[#188038]")} /></button>
                   <button type="button" className={cn(gmailIconButton, "size-8 [&_svg]:size-[18px]")} aria-label={unread ? "Mark as read" : "Mark as unread"} title={unread ? "Mark as read" : "Mark as unread"} onClick={() => applyPatch([row.id], { read: unread })}>{unread ? <MailOpen /> : <Mail />}</button>
@@ -474,10 +509,11 @@ export function GmailInbox({ outcome, initial = null }: { outcome?: string; init
                   <span className="flex items-baseline gap-2"><span className={cn("min-w-0 flex-1 truncate text-[15px]", unread ? "font-bold text-(--gm-text)" : "text-(--gm-muted)")}>{sender.name}</span><time suppressHydrationWarning dateTime={row.receivedAt} className={cn("shrink-0 text-xs", unread ? "font-bold text-(--gm-text)" : "text-(--gm-muted)")}>{listDate(row.receivedAt)}</time></span>
                   <span className={cn("block truncate", unread ? "font-bold text-(--gm-text)" : "text-(--gm-muted)")}>{row.subject || "(no subject)"}</span>
                   <span className="flex items-center gap-1.5 pr-8"><span className="min-w-0 flex-1 truncate text-(--gm-muted)">{row.snippet}</span>{row.hasAttachments && <Paperclip className="size-3.5 shrink-0 text-(--gm-muted)" aria-label="Has attachments" />}</span>
-                  {(row.status !== "NEW" || row.links.length > 0) && <span className="mt-1 flex flex-wrap gap-1">{labels}</span>}
+                  {(row.category || row.status !== "NEW" || row.links.length > 0) && <span className="mt-1 flex flex-wrap gap-1 pr-8">{labels}</span>}
                 </button>
-                <span className="absolute bottom-2 right-2"><StarButton starred={row.starred} onToggle={() => applyPatch([row.id], { starred: !row.starred })} /></span>
+                <span className="absolute right-2 top-9"><StarButton starred={row.starred} onToggle={() => applyPatch([row.id], { starred: !row.starred })} /></span>
               </div>
+              {suggestion && <div className="px-4 pb-3 pl-[68px] md:hidden">{suggestion}</div>}
             </li>;
           })}
         </ul>}
@@ -511,12 +547,13 @@ export function GmailInbox({ outcome, initial = null }: { outcome?: string; init
             <label htmlFor="mail-has-words">Has the words</label><input id="mail-has-words" maxLength={250} value={advanced.search || ""} onChange={event => setAdvanced({ ...advanced, search: event.target.value })} />
             <label htmlFor="mail-sender">From</label><input id="mail-sender" maxLength={250} value={advanced.sender || ""} onChange={event => setAdvanced({ ...advanced, sender: event.target.value })} />
             <label htmlFor="mail-from">Date from</label><div className="flex items-center gap-3"><input id="mail-from" type="date" value={advanced.from || ""} onChange={event => setAdvanced({ ...advanced, from: event.target.value })} /><span className="text-sm text-(--gm-muted)">to</span><input aria-label="Date to" type="date" min={advanced.from || undefined} value={advanced.to || ""} onChange={event => setAdvanced({ ...advanced, to: event.target.value })} /></div>
+            <span className="text-sm text-(--gm-muted)">Tag</span><div className="max-w-60"><InboxSelect label="Tag" value={advanced.category || "ALL"} onChange={value => setAdvanced({ ...advanced, category: value as InboxFilters["category"] })} options={[["ALL", "Any tag"], ...mailCategories.map((category): [string, string] => [category, mailCategoryLabels[category]])]} /></div>
             <span className="text-sm text-(--gm-muted)">Work status</span><div className="max-w-60"><InboxSelect label="Work status" value={advanced.status || "ALL"} onChange={value => setAdvanced({ ...advanced, status: value as InboxFilters["status"] })} options={[["ALL", "Any status"], ["NEW", "New"], ["IN_PROGRESS", "In progress"], ["DONE", "Done"]]} /></div>
             <span className="text-sm text-(--gm-muted)">Sales records</span><div className="max-w-60"><InboxSelect label="Sales records" value={advanced.linked || "ALL"} onChange={value => setAdvanced({ ...advanced, linked: value as InboxFilters["linked"] })} options={[["ALL", "All emails"], ["LINKED", "Linked to sales"], ["UNLINKED", "Not linked yet"]]} /></div>
           </div>
           <label className="mt-4 flex w-fit cursor-pointer items-center gap-2 text-sm text-(--gm-muted)"><input type="checkbox" checked={!!advanced.attachment} onChange={event => setAdvanced({ ...advanced, attachment: event.target.checked })} className="size-4 accent-(--gm-primary)" />Has attachment</label>
           <div className="mt-4 flex items-center justify-end gap-2">
-            <button type="button" className="h-9 rounded-full px-4 text-sm font-medium text-(--gm-primary) hover:bg-(--gm-primary)/8" onClick={() => setAdvanced({ ...initialFilters, read: filters.read, starred: filters.starred, salesView: filters.salesView })}>Clear filter</button>
+            <button type="button" className="h-9 rounded-full px-4 text-sm font-medium text-(--gm-primary) hover:bg-(--gm-primary)/8" onClick={() => setAdvanced({ ...initialFilters, read: filters.read, starred: filters.starred, salesView: filters.salesView, needs: filters.needs })}>Clear filter</button>
             <button type="button" className="h-9 rounded-full bg-(--gm-primary) px-6 text-sm font-medium text-(--gm-on-primary) hover:shadow" onClick={() => { if (openId) closeMessage(); setSearchText(advanced.search || ""); change({ ...advanced }); setAdvanced(null); }}>Search</button>
           </div>
         </div>}

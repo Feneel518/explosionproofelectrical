@@ -5,6 +5,9 @@ import { prisma } from "@/lib/prisma/db";
 import { DEFAULT_GMAIL_QUERY, GmailApiError, gmailCanSend, gmailIsConfigured } from "@/lib/gmail/google";
 import { syncGmail } from "@/lib/gmail/sync";
 import { z } from "zod";
+import { countNeeds } from "@/lib/gmail/needs";
+import { prepareRecentDrafts } from "@/lib/gmail/prepareDraft";
+import { after } from "next/server";
 import { loadGmailAlerts, type GmailAlertFilters } from "@/lib/gmail/alerts";
 import { consumeSubmissionLimit, SubmissionLimitError } from "@/lib/security/submissionLimit";
 
@@ -24,16 +27,17 @@ export async function getGmailInboxAction(options: GmailAlertFilters & { rescan?
         : "Could not sync Gmail. Please try again shortly.";
     }
   }
-  const [connection, alerts, unreadCount, unreadRows] = await Promise.all([
-    prisma.gmailConnection.findUnique({ where: { userId: user.id }, select: { email: true, grantedScopes: true, searchQuery: true, lastSyncedAt: true, lastSyncError: true, lastSyncAttemptAt: true } }),
+  const [connection, alerts, unreadCount, unreadRows, needs] = await Promise.all([
+    prisma.gmailConnection.findUnique({ where: { userId: user.id }, select: { email: true, grantedScopes: true, searchQuery: true, lastSyncedAt: true, lastSyncError: true, lastSyncAttemptAt: true, autoPrepareDrafts: true } }),
     loadGmailAlerts(user.id, options),
     prisma.gmailNotification.count({ where: { userId: user.id, readAt: null } }),
     prisma.gmailNotification.findMany({ where: { userId: user.id, readAt: null }, orderBy: [{ receivedAt: "desc" }, { id: "desc" }], take: 3,
       select: { id: true, subject: true, sender: true, threadId: true, receivedAt: true } }),
+    countNeeds(user.id),
   ]);
   return {
-    configured, syncError: syncError || connection?.lastSyncError || null, backgroundEnabled: !!process.env.CRON_SECRET, unreadCount, defaultQuery: DEFAULT_GMAIL_QUERY,
-    connection: connection ? { email: connection.email, searchQuery: connection.searchQuery, canSend: gmailCanSend(connection.grantedScopes), lastSyncedAt: connection.lastSyncedAt?.toISOString() ?? null, lastSyncAttemptAt: connection.lastSyncAttemptAt?.toISOString() ?? null } : null,
+    configured, syncError: syncError || connection?.lastSyncError || null, backgroundEnabled: !!process.env.CRON_SECRET, unreadCount, needs, defaultQuery: DEFAULT_GMAIL_QUERY,
+    connection: connection ? { email: connection.email, searchQuery: connection.searchQuery, canSend: gmailCanSend(connection.grantedScopes), autoPrepareDrafts: connection.autoPrepareDrafts, lastSyncedAt: connection.lastSyncedAt?.toISOString() ?? null, lastSyncAttemptAt: connection.lastSyncAttemptAt?.toISOString() ?? null } : null,
     ...alerts,
     unreadPreview: unreadRows.map(item => ({ id: item.id, subject: item.subject, sender: item.sender, threadId: item.threadId, receivedAt: item.receivedAt.toISOString() })),
   };
@@ -68,4 +72,13 @@ export async function disconnectGmailAction() {
   const { user } = await requirePermission("sales.write");
   // Local deletion stops access immediately without revoking the site's Google sign-in grant.
   await prisma.gmailConnection.deleteMany({ where: { userId: user.id } });
+}
+
+/** The owner of a mailbox decides whether its new enquiries and orders are read automatically. */
+export async function setGmailAutoPrepareAction(enabled: boolean) {
+  const { user } = await requirePermission("sales.write");
+  const autoPrepareDrafts = z.boolean().parse(enabled);
+  await prisma.gmailConnection.updateMany({ where: { userId: user.id }, data: { autoPrepareDrafts } });
+  // Start with the newest mail now; the five-minute mail check continues with the rest.
+  if (autoPrepareDrafts) after(() => prepareRecentDrafts(user.id, { limit: 3, startBefore: Date.now() + 60_000 }).catch(() => undefined));
 }

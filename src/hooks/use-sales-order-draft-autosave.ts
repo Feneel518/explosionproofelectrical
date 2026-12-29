@@ -1,5 +1,6 @@
 import { SalesOrderDraftData } from "@/lib/types/SalesOrderTypes";
 import { saveSalesOrderDraftSnapshotAction } from "@/lib/actions/dashboard/sales/order/saveSalesOrderDraftSnapshotAction";
+import { oneAtATime } from "@/lib/sales/oneAtATime";
 import React from "react";
 
 export function useSalesOrderDraftAutosave({
@@ -15,7 +16,13 @@ export function useSalesOrderDraftAutosave({
   enabled?: boolean;
   debounceMs?: number;
 }) {
-  const [version, setVersion] = React.useState(initialVersion);
+  const [version, setVersionState] = React.useState(initialVersion);
+  // A save can start before React has rendered the version the last one returned.
+  const versionRef = React.useRef(initialVersion);
+  const setVersion = React.useCallback((next: number) => {
+    versionRef.current = next;
+    setVersionState(next);
+  }, []);
   const [status, setStatus] = React.useState<
     "idle" | "saving" | "saved" | "error" | "conflict"
   >("idle");
@@ -23,15 +30,10 @@ export function useSalesOrderDraftAutosave({
   const [savedAt, setSavedAt] = React.useState<string | null>(null);
 
   const timerRef = React.useRef<number | null>(null);
-  const inflightRef = React.useRef(false);
 
-  const runSave = React.useCallback(async () => {
+  const saveNow = React.useCallback(async () => {
     if (!enabled) return { ok: false as const, skipped: true as const };
-    if (inflightRef.current) {
-      return { ok: false as const, skipped: true as const };
-    }
 
-    inflightRef.current = true;
     setStatus("saving");
 
     try {
@@ -40,7 +42,7 @@ export function useSalesOrderDraftAutosave({
       const res = await saveSalesOrderDraftSnapshotAction({
         salesOrderId,
         draft,
-        clientVersion: version,
+        clientVersion: versionRef.current,
       });
 
       if (!res.ok) {
@@ -57,17 +59,25 @@ export function useSalesOrderDraftAutosave({
       setStatus("saved");
 
       return res;
-    } finally {
-      inflightRef.current = false;
+    } catch (error) {
+      setStatus("error");
+      throw error;
     }
-  }, [enabled, getDraft, salesOrderId, version]);
+  }, [enabled, getDraft, salesOrderId, setVersion]);
+
+  const saveNowRef = React.useRef(saveNow);
+  React.useEffect(() => {
+    saveNowRef.current = saveNow;
+  }, [saveNow]);
+  const [queue] = React.useState(oneAtATime);
+  const runSave = React.useCallback(() => queue(() => saveNowRef.current()), [queue]);
 
   const triggerSave = React.useCallback(() => {
     if (!enabled) return;
     if (timerRef.current) window.clearTimeout(timerRef.current);
 
     timerRef.current = window.setTimeout(() => {
-      runSave();
+      runSave().catch(() => undefined);
     }, debounceMs);
   }, [enabled, debounceMs, runSave]);
 

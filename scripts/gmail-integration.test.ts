@@ -133,7 +133,7 @@ test("Google 403 rate limits are distinguished from missing Gmail permission", a
 
 test("a quota-limited reader opens saved content without claiming Gmail access expired", async () => {
   globalThis.fetch = async () => Response.json({ error: { errors: [{ reason: "rateLimitExceeded" }] } }, { status: 403 });
-  const notification: GmailNotification = { id: "notice", userId: "owner", messageId: "message", threadId: "thread", subject: "Order", sender: "Buyer", receivedAt: new Date(), createdAt: new Date(), readAt: null, snippet: "Saved request", bodyText: "Please supply ten switches", hasAttachments: true, contentIndexedAt: new Date(), starred: false, status: "NEW", internalNote: null, customerId: null };
+  const notification: GmailNotification = { id: "notice", userId: "owner", messageId: "message", threadId: "thread", subject: "Order", sender: "Buyer", receivedAt: new Date(), createdAt: new Date(), readAt: null, snippet: "Saved request", bodyText: "Please supply ten switches", hasAttachments: true, contentIndexedAt: new Date(), starred: false, status: "NEW", internalNote: null, customerId: null, category: null, categorySetByUser: false };
   const content = await getGmailConversationContent("access", notification);
   assert.equal(content.messages[0].bodyText, notification.bodyText);
   assert.match(content.warning!, /saved message/);

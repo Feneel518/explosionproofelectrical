@@ -8,6 +8,8 @@ import { GmailApiError } from "@/lib/gmail/google";
 import { getThreadHeaders, replyDefaults } from "@/lib/gmail/compose";
 import { Prisma, type GmailNotification } from "@prisma/client";
 import { z } from "zod";
+import { draftKindFor, mailCategories } from "@/lib/gmail/category";
+import { needsWhere, linkedThreadIds as openThreadLinks } from "@/lib/gmail/needs";
 
 const inboxFilters = z.object({
   search: z.string().trim().max(250).default(""), sender: z.string().trim().max(250).default(""),
@@ -16,6 +18,9 @@ const inboxFilters = z.object({
   attachment: z.boolean().default(false), starred: z.boolean().default(false),
   linked: z.enum(["ALL", "LINKED", "UNLINKED"]).default("ALL"),
   salesView: z.enum(["ALL", "QUOTATION", "ORDER"]).default("ALL"),
+  category: z.enum(["ALL", ...mailCategories]).default("ALL"),
+  /** Recent mail still waiting for a quotation or an order. */
+  needs: z.enum(["ALL", "QUOTATION", "ORDER"]).default("ALL"),
   from: z.string().max(10).default(""), to: z.string().max(10).default(""),
   page: z.number().int().min(1).max(100_000).default(1),
 });
@@ -25,6 +30,7 @@ function subjectMatches(phrases: string[]): Prisma.GmailNotificationWhereInput {
   return { OR: phrases.map(phrase => ({ subject: { contains: phrase, mode: "insensitive" } })) };
 }
 
+// Only for mail that has not been tagged yet.
 const orderSubjects = subjectMatches(["purchase order", "purchase doc", "sales order", "order confirmation"]);
 const quotationSubjects = subjectMatches(["quotation", "quote request", "request for quote", "rfq", "enquiry", "inquiry"]);
 
@@ -39,21 +45,13 @@ function filterDate(value: string, end = false) {
 export async function listGmailMessagesAction(input: InboxFilters = {}) {
   const { user } = await requireAuth();
   const filters = inboxFilters.parse(input);
-  const linkedThreads = filters.linked !== "ALL" || filters.salesView !== "ALL"
-    ? await prisma.gmailThreadLink.findMany({
-      where: { userId: user.id, OR: [{ quotation: { deletedAt: null } }, { salesOrder: { deletedAt: null } }] },
-      select: { threadId: true, quotation: { select: { deletedAt: true } }, salesOrder: { select: { deletedAt: true } } },
-    })
-    : [];
-  const linkedThreadIds = [...new Set(linkedThreads.map(link => link.threadId))];
-  const orderThreadIds = [...new Set(linkedThreads.filter(link => link.salesOrder?.deletedAt === null).map(link => link.threadId))];
+  const threadLinks = filters.linked !== "ALL" || filters.salesView !== "ALL" || filters.needs !== "ALL" ? await openThreadLinks(user.id) : { all: [], orders: [], hidden: { QUOTATION: [], ORDER: [] } };
+  const linkedThreadIds = threadLinks.all, orderThreadIds = threadLinks.orders;
+  const tagged = (categories: string[], subjects: Prisma.GmailNotificationWhereInput): Prisma.GmailNotificationWhereInput => ({ OR: [{ category: { in: categories } }, { category: null, ...subjects }] });
   const salesView: Prisma.GmailNotificationWhereInput = filters.salesView === "ORDER"
-    ? { OR: [{ threadId: { in: orderThreadIds } }, { threadId: { notIn: linkedThreadIds }, ...orderSubjects }] }
+    ? { OR: [{ threadId: { in: orderThreadIds } }, { AND: [{ threadId: { notIn: linkedThreadIds } }, tagged(["PURCHASE_ORDER", "ORDER_UPDATE"], orderSubjects)] }] }
     : filters.salesView === "QUOTATION"
-      ? { threadId: { notIn: orderThreadIds }, OR: [
-        { threadId: { in: linkedThreadIds } },
-        { AND: [quotationSubjects, { NOT: orderSubjects }] },
-      ] }
+      ? { threadId: { notIn: orderThreadIds }, OR: [{ threadId: { in: linkedThreadIds } }, tagged(["ENQUIRY", "QUOTATION_REPLY"], { AND: [quotationSubjects, { NOT: orderSubjects }] })] }
       : {};
   const where: Prisma.GmailNotificationWhereInput = {
     userId: user.id,
@@ -64,29 +62,43 @@ export async function listGmailMessagesAction(input: InboxFilters = {}) {
     ...(filters.attachment ? { hasAttachments: true } : {}),
     ...(filters.starred ? { starred: true } : {}),
     ...(filters.linked === "LINKED" ? { threadId: { in: linkedThreadIds } } : filters.linked === "UNLINKED" ? { threadId: { notIn: linkedThreadIds } } : {}),
-    AND: salesView,
+    ...(filters.category !== "ALL" ? { category: filters.category } : {}),
+    AND: [salesView, ...(filters.needs !== "ALL" ? [needsWhere(filters.needs, threadLinks)] : [])],
     ...(filters.from || filters.to ? { receivedAt: { gte: filterDate(filters.from), lt: filterDate(filters.to, true) } } : {}),
   };
   const pageSize = 30;
   const [rows, total, unindexed] = await Promise.all([
     prisma.gmailNotification.findMany({ where, orderBy: [{ receivedAt: "desc" }, { id: "desc" }], skip: (filters.page - 1) * pageSize, take: pageSize, select: {
-      id: true, threadId: true, subject: true, sender: true, snippet: true, receivedAt: true, readAt: true, hasAttachments: true, starred: true, status: true,
+      id: true, threadId: true, subject: true, sender: true, snippet: true, receivedAt: true, readAt: true, hasAttachments: true, starred: true, status: true, category: true,
     } }),
     prisma.gmailNotification.count({ where }),
     prisma.gmailNotification.count({ where: { userId: user.id, contentIndexedAt: null } }),
   ]);
-  const links = await prisma.gmailThreadLink.findMany({ where: { userId: user.id, threadId: { in: rows.map(row => row.threadId) } }, select: {
-    threadId: true, quotation: { select: { quoteFy: true, quoteNo: true, deletedAt: true } }, salesOrder: { select: { orderFy: true, orderNo: true, deletedAt: true } },
-  } });
-  return { total, pageSize, unindexed, messages: rows.map(row => ({ ...row, receivedAt: row.receivedAt.toISOString(), read: !!row.readAt,
-    links: links.filter(link => link.threadId === row.threadId).flatMap(link => link.quotation && !link.quotation.deletedAt ? [`Quote ${link.quotation.quoteFy}/${link.quotation.quoteNo}`] : link.salesOrder && !link.salesOrder.deletedAt ? [`Order ${link.salesOrder.orderFy}/${link.salesOrder.orderNo}`] : []),
-  })) };
+  const threadIds = [...new Set(rows.map(row => row.threadId))];
+  const [links, drafts] = await Promise.all([
+    prisma.gmailThreadLink.findMany({ where: { userId: user.id, threadId: { in: threadIds } }, select: {
+      threadId: true, quotation: { select: { quoteFy: true, quoteNo: true, deletedAt: true } }, salesOrder: { select: { orderFy: true, orderNo: true, deletedAt: true } },
+    } }),
+    prisma.gmailDraftPreparation.findMany({ where: { userId: user.id, threadId: { in: threadIds } }, select: { threadId: true, kind: true, status: true, itemCount: true } }),
+  ]);
+  return { total, pageSize, unindexed, messages: rows.map(row => {
+    const rowLinks = links.filter(link => link.threadId === row.threadId);
+    const hasOrder = rowLinks.some(link => link.salesOrder && !link.salesOrder.deletedAt), hasQuotation = rowLinks.some(link => link.quotation && !link.quotation.deletedAt);
+    const kind = draftKindFor(row.category);
+    // Suggest only what is missing: an order email may already have its quotation linked.
+    const suggest = row.status !== "DONE" && kind && !hasOrder && !(kind === "QUOTATION" && hasQuotation) ? kind : null;
+    const draft = suggest ? drafts.find(item => item.threadId === row.threadId && item.kind === suggest) : undefined;
+    return { ...row, receivedAt: row.receivedAt.toISOString(), read: !!row.readAt,
+      suggest: suggest && draft?.status !== "DISMISSED" ? { kind: suggest, ready: draft?.status === "READY" ? draft.itemCount : 0, reading: draft?.status === "PROCESSING" } : null,
+      links: rowLinks.flatMap(link => link.quotation && !link.quotation.deletedAt ? [`Quote ${link.quotation.quoteFy}/${link.quotation.quoteNo}`] : link.salesOrder && !link.salesOrder.deletedAt ? [`Order ${link.salesOrder.orderFy}/${link.salesOrder.orderNo}`] : []),
+    };
+  }) };
 }
 export type InboxPageData = Awaited<ReturnType<typeof listGmailMessagesAction>>;
 
 const conversationState = (notification: GmailNotification, email: string) => ({
   id: notification.id, email, threadId: notification.threadId, subject: notification.subject, starred: notification.starred,
-  status: notification.status, internalNote: notification.internalNote || "",
+  status: notification.status, category: notification.category, internalNote: notification.internalNote || "",
 });
 // The sanitized document is what the reader shows, so the second copy of the HTML is not sent to the browser.
 const readerContent = (content: GmailConversationContent) => ({ ...content, messages: content.messages.map(message => ({ ...message, bodyHtml: "" })) });

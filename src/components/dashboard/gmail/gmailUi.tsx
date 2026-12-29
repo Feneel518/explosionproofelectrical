@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { mailCategoryLabels, type MailCategory } from "@/lib/gmail/category";
 import { cn } from "@/lib/utils";
 
 const zone = "Asia/Kolkata";
@@ -82,6 +83,14 @@ export function MailLabel({ children, tone = "neutral" }: { children: ReactNode;
   return <span className={cn("inline-flex h-5 max-w-40 shrink-0 items-center truncate rounded px-1.5 text-xs font-normal leading-5", {
     neutral: "bg-(--gm-chip) text-(--gm-text)", blue: "bg-[#e8f0fe] text-[#174ea6]", amber: "bg-[#fef7e0] text-[#8a4b00]", green: "bg-[#e6f4ea] text-[#0d652d]",
   }[tone])}>{children}</span>;
+}
+
+/** One colour per tag, the same in the list, the menu and the open email. */
+export const categoryColor: Record<MailCategory, string> = { ENQUIRY: "#9334e6", PURCHASE_ORDER: "#188038", QUOTATION_REPLY: "#1a73e8", ORDER_UPDATE: "#e37400", SUPPLIER: "#7b5e57", OTHER: "#80868b" };
+export function CategoryTag({ category }: { category: string | null }) {
+  const key = category as MailCategory;
+  if (!category || !mailCategoryLabels[key]) return null;
+  return <span className="inline-flex h-5 shrink-0 items-center gap-1.5 rounded-full border border-(--gm-border) px-2 text-xs font-normal leading-5 text-(--gm-text)" style={{ backgroundColor: `color-mix(in srgb, ${categoryColor[key]} 14%, transparent)` }}><span className="size-2 rounded-full" style={{ background: categoryColor[key] }} aria-hidden="true" />{mailCategoryLabels[key]}</span>;
 }
 
 export const statusLabel = { NEW: "New", IN_PROGRESS: "In progress", DONE: "Done" } as const;

@@ -1,12 +1,15 @@
 import type { GmailInboxData } from "@/lib/actions/dashboard/gmail/inboxActions";
+import type { GmailDraftSuggestion } from "@/lib/actions/dashboard/gmail/draftActions";
 import type { GmailConversation, InboxFilters, InboxPageData } from "@/lib/actions/dashboard/gmail/messageActions";
 
 type MailRequest =
   | { op: "list"; filters: InboxFilters }
   | { op: "saved"; id: string }
   | { op: "open"; id: string; before?: string; refresh?: boolean }
+  | { op: "suggestion"; id: string }
+  | { op: "prepare"; id: string; kind: "QUOTATION" | "ORDER" }
   | { op: "inbox"; sync?: boolean; rescan?: boolean };
-type MailResult<T extends MailRequest> = T["op"] extends "list" ? InboxPageData : T["op"] extends "saved" ? GmailConversation | null : T["op"] extends "open" ? GmailConversation : GmailInboxData;
+type MailResult<T extends MailRequest> = T["op"] extends "list" ? InboxPageData : T["op"] extends "saved" ? GmailConversation | null : T["op"] extends "open" ? GmailConversation : T["op"] extends "suggestion" | "prepare" ? GmailDraftSuggestion : GmailInboxData;
 
 export async function mailRequest<T extends MailRequest>(input: T, signal?: AbortSignal): Promise<MailResult<T>> {
   const response = await fetch("/api/gmail/mail", { method: "POST", redirect: "manual", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) });
@@ -26,12 +29,12 @@ export class MailCache {
   clear() { this.generation++; this.lists.clear(); this.conversations.clear(); }
 
   /** Changes shown immediately, in every list that contains the conversation. */
-  patch(ids: string[], patch: Partial<Pick<InboxPageData["messages"][number], "read" | "starred" | "status">>) {
+  patch(ids: string[], patch: Partial<Pick<InboxPageData["messages"][number], "read" | "starred" | "status" | "category" | "suggest">>) {
     for (const [key, page] of this.lists) this.lists.set(key, patchPage(page, ids, patch));
-    const { starred, status } = patch;
+    const { starred, status, category } = patch;
     for (const id of ids) {
       const conversation = this.conversations.get(id);
-      if (conversation) this.conversations.set(id, { ...conversation, ...(starred !== undefined ? { starred } : {}), ...(status ? { status } : {}) });
+      if (conversation) this.conversations.set(id, { ...conversation, ...(starred !== undefined ? { starred } : {}), ...(status ? { status } : {}), ...(category !== undefined ? { category } : {}) });
     }
   }
 

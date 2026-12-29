@@ -9,7 +9,9 @@ test('sales inbox views keep linked orders and quotation follow-ups separate', a
     { threadId: 'purchase-doc', subject: 'Harman Purchase Doc 4830002545' },
     { threadId: 'enquiry', subject: 'Motor ENQUIRY' },
     { threadId: 'unclear', subject: 'Please review' },
-  ].map(row => ({ ...row, id: row.threadId, receivedAt: new Date(), readAt: null }));
+    { threadId: 'tagged-order', subject: 'Requirement for site', category: 'PURCHASE_ORDER' },
+    { threadId: 'supplier-bill', subject: 'Purchase order payment reminder', category: 'SUPPLIER' },
+  ].map(row => ({ category: null, ...row, id: row.threadId, receivedAt: new Date(), readAt: null }));
   const links = [
     { threadId: 'converted', quotation: { deletedAt: null } },
     { threadId: 'converted', salesOrder: { deletedAt: null } },
@@ -20,6 +22,7 @@ test('sales inbox views keep linked orders and quotation follow-ups separate', a
     if (key === 'AND') return (Array.isArray(value) ? value : [value]).every(clause => matches(row, clause));
     if (key === 'OR') return value.some(clause => matches(row, clause));
     if (key === 'NOT') return !matches(row, value);
+    if (value === null) return row[key] === null;
     if (value.in) return value.in.includes(row[key]);
     if (value.notIn) return !value.notIn.includes(row[key]);
     return (row[key] || '').toLowerCase().includes(value.contains.toLowerCase());
@@ -33,6 +36,7 @@ test('sales inbox views keep linked orders and quotation follow-ups separate', a
         assert.equal(where.userId, 'fixture-owner');
         return where.threadId ? [] : links;
       } },
+      gmailDraftPreparation: { findMany: async () => [] },
       gmailNotification: {
         findMany: async ({ where }) => rows.filter(row => matches(row, where)),
         count: async ({ where }) => where.contentIndexedAt === null ? 0 : rows.filter(row => matches(row, where)).length,
@@ -40,7 +44,7 @@ test('sales inbox views keep linked orders and quotation follow-ups separate', a
     } },
   });
   for (const [filters, expected] of [
-    [{ salesView: 'ORDER' }, ['converted', 'purchase-doc']],
+    [{ salesView: 'ORDER' }, ['converted', 'purchase-doc', 'tagged-order']],
     [{ salesView: 'QUOTATION' }, ['quote', 'enquiry']],
     [{ salesView: 'ORDER', search: 'motor', linked: 'LINKED' }, ['converted']],
     [{}, rows.map(row => row.id)],
@@ -92,7 +96,7 @@ test('imported mail beyond the first 100 alerts remains reachable on the next pa
     '@/lib/gmail/google': { gmailIsConfigured: () => false, DEFAULT_GMAIL_QUERY: 'subject:enquiry' },
     '@/lib/gmail/sync': { syncGmail: async () => {} },
     '@/lib/prisma/db': { prisma: {
-      gmailConnection: { findUnique: async () => null },
+      gmailConnection: { findUnique: async () => null }, gmailThreadLink: { findMany: async () => [] }, gmailDraftPreparation: { findMany: async () => [] },
       gmailNotification: {
         findMany: async ({ where, skip = 0, take }) => rows.filter(row => row.userId === where.userId).slice(skip, skip + take),
         count: async () => rows.length,
@@ -184,7 +188,7 @@ test('the bell can preview unread mail even when it is older than the first page
   const { getGmailInboxAction } = load('src/lib/actions/dashboard/gmail/inboxActions', {
     '@/lib/check/permissions': { requirePermission: async () => ({ user: { id: 'fixture-owner' } }) },
     '@/lib/gmail/google': { gmailIsConfigured: () => false }, '@/lib/gmail/sync': {},
-    '@/lib/prisma/db': { prisma: { gmailConnection: { findUnique: async () => null }, gmailNotification: {
+    '@/lib/prisma/db': { prisma: { gmailConnection: { findUnique: async () => null }, gmailThreadLink: { findMany: async () => [] }, gmailDraftPreparation: { findMany: async () => [] }, gmailNotification: {
       count: async ({ where }) => matching(where).length,
       findMany: async ({ where, skip = 0, take }) => matching(where).slice(skip, skip + take),
     } } },

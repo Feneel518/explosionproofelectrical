@@ -61,6 +61,7 @@ import { useFieldArray, useForm } from "react-hook-form";
 import { CreateCustomerModal } from "../../customer/CreateCustomerModal";
 import type { CustomerSearchItem } from "@/lib/actions/dashboard/global/searchCustomersForSelect";
 import { CustomerCombobox } from "../../global/CustomerCombobox";
+import { confirmDraftPrices, DraftPriceCheck } from "../DraftPriceCheck";
 import { Calendar } from "@/components/ui/calendar";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -404,14 +405,14 @@ const QuotationFormNew: FC<QuotationFormNewProps> = ({
   // 4) Finalize
   // ---------------------------
   async function onFinalize() {
-    if (!quotationId) return;
+    if (!quotationId || !confirmDraftPrices(form.getValues("items"))) return;
 
     setIsFinalizing(true);
 
     try {
       const valid = await form.trigger(undefined, { shouldFocus: true });
       if (!valid) {
-        console.log("Form errors:", form.formState.errors);
+        toast.error("Please check the highlighted fields before finalizing.");
         return;
       }
 
@@ -623,6 +624,14 @@ const QuotationFormNew: FC<QuotationFormNewProps> = ({
         </div>
         <Form {...form}>
           <form className="w-full" onSubmit={form.handleSubmit(onFinalize)}>
+            <DraftPriceCheck
+              form={form}
+              kind="QUOTATION"
+              onRemove={removeItem}
+              onCustomerChange={(id) => void handleCustomerChange(id)}
+              onFinalize={() => void onFinalize()}
+              finalizing={isFinalizing}
+            />
             {/* Tabs */}
             <Tabs defaultValue="header" className="w-full">
               <TabsList className="h-12 gap-4">

@@ -270,6 +270,9 @@ model GmailConnection {
   salesLinks            GmailThreadLink[]
   conversationCaches    GmailConversationCache[]
   pdfImports            GmailPdfImport[]
+  // null: the mailbox owner has not decided yet, so nothing is read automatically.
+  autoPrepareDrafts     Boolean?
+  draftPreparations     GmailDraftPreparation[]
 
   @@map("gmail_connections")
 }
@@ -292,7 +295,10 @@ model GmailNotification {
   starred    Boolean @default(false)
   status     GmailLeadStatus @default(NEW)
   internalNote String? @db.Text
+  category   String?
+  categorySetByUser Boolean @default(false)
   pdfImports GmailPdfImport[]
+  draftPreparations GmailDraftPreparation[]
   customerId String?
   customer   Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
 
@@ -300,6 +306,7 @@ model GmailNotification {
   @@index([userId, receivedAt])
   @@index([userId, readAt])
   @@index([userId, threadId])
+  @@index([userId, category, receivedAt])
   @@map("gmail_notifications")
 }
 
@@ -341,6 +348,27 @@ model GmailPdfImport {
   @@unique([userId, messageId, partId])
   @@index([userId, createdAt])
   @@map("gmail_pdf_imports")
+}
+
+/// Items read from an enquiry or order email. No quotation or order exists until the user opens it.
+model GmailDraftPreparation {
+  id String @id @default(uuid())
+  userId String
+  connection GmailConnection @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  threadId String
+  kind String
+  notificationId String
+  notification GmailNotification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  status String @default("PENDING")
+  itemCount Int @default(0)
+  result Json?
+  error String?
+  attempts Int @default(0)
+  leaseUntil DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@unique([userId, threadId, kind])
+  @@map("gmail_draft_preparations")
 }
 
 model GmailThreadLink {

@@ -1,9 +1,9 @@
-import { GmailNotification, Prisma } from "@prisma/client";
+import type { Customer, GmailNotification, Prisma } from "@prisma/client";
 import { getFinancialYearLabel } from "@/lib/helpers/globalHelpers/financialYear";
 import { senderIdentity } from "./mime";
 import { findGmailCustomers } from "./findCustomer";
 
-export async function createGmailSalesDraft(tx: Prisma.TransactionClient, userId: string, message: GmailNotification, kind: "QUOTATION" | "ORDER", options: { createNew?: boolean } = {}) {
+export async function createGmailSalesDraft(tx: Prisma.TransactionClient, userId: string, message: GmailNotification, kind: "QUOTATION" | "ORDER", options: { createNew?: boolean; buyer?: Customer | null } = {}) {
   if (message.userId !== userId) throw new Error("Email not found.");
   const sender = senderIdentity(message.sender);
   const fy = getFinancialYearLabel(new Date());
@@ -14,7 +14,8 @@ export async function createGmailSalesDraft(tx: Prisma.TransactionClient, userId
   const existingId = kind === "QUOTATION" ? existing?.quotationId : existing?.salesOrderId;
   if (existingId && !options.createNew) return { id: existingId, href: `/dashboard/sales/${kind === "QUOTATION" ? "quotations" : "orders"}/${existingId}/edit`, reused: true };
   const customers = await findGmailCustomers(tx, message);
-  const customer = customers.length === 1 ? customers[0] : null;
+  // The company named on the customer's order settles which customer it is when the sender alone does not.
+  const customer = customers.length === 1 ? customers[0] : options.buyer ?? null;
   const linkedQuotations = kind === "ORDER" ? await tx.gmailThreadLink.findMany({
     where: { userId, threadId: message.threadId, quotation: { deletedAt: null, convertedToOrderAt: null, status: { in: ["READY", "SENT", "FOLLOWUP"] } } },
     select: { quotation: { select: { id: true, customerId: true, clientName: true, gst: true, packingCharges: true, paymentTerms: true, transportationPayment: true, deliveryDate: true } } },

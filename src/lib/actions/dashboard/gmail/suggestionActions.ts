@@ -7,6 +7,7 @@ import { decryptGmailSecret } from "@/lib/gmail/crypto";
 import { exchangeGmailToken, GmailApiError } from "@/lib/gmail/google";
 import { getGmailAttachmentMessage, getGmailPdf, listGmailPdfs } from "@/lib/gmail/attachments";
 import { parseGmailMessage } from "@/lib/gmail/mime";
+import { readPdfText } from "@/lib/gmail/pdfText";
 import { findMailProductSuggestions, findMailSalesSuggestions } from "@/lib/gmail/suggestionService";
 import { linkSalesConversation } from "@/lib/gmail/salesConversation";
 import { consumeSubmissionLimit } from "@/lib/security/submissionLimit";
@@ -74,13 +75,9 @@ export async function extractGmailProductSuggestionsAction(notificationId: strin
     await consumeSubmissionLimit("gmail-pdf-suggestions", user.id, 15, 60);
     const { accessToken, message } = await loadMessage(alert);
     const { bytes } = await getGmailPdf(accessToken, message, input.partId);
-    const { PDFParse } = await import("pdf-parse");
-    const parser = new PDFParse({ data: new Uint8Array(bytes) });
-    try {
-      const result = await parser.getText({ first: 30, pageJoiner: "" });
-      text = result.text.slice(0, 50_000);
-      if (result.total > 30 || result.text.length > 50_000) warning = "Only the first 30 pages and 50,000 characters were checked. Paste additional item descriptions below to search them.";
-    } finally { await parser.destroy(); }
+    const result = await readPdfText(bytes);
+    text = result.text.slice(0, 50_000);
+    if (result.total > 30 || result.text.length > 50_000) warning = "Only the first 30 pages and 50,000 characters were checked. Paste additional item descriptions below to search them.";
     if (!text.trim()) warning = "This PDF has no readable text. Paste the product descriptions below to find catalog suggestions.";
   }
   const [products, sales] = await Promise.all([

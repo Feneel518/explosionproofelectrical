@@ -15,10 +15,9 @@ import { Separator } from "@/components/ui/separator";
 import DocumentHeader from "@/components/customerCopy/DocumentHeader";
 import DocumentFooter from "@/components/customerCopy/DocumentFooter";
 import DocumentHeaderSmall from "@/components/customerCopy/DocumentHeaderSmall";
-import {
-  formatDocumentSerial,
-  formatPrefixedFinancialDocumentNumber,
-} from "@/lib/helpers/globalHelpers/financialYear";
+import { formatDocumentSerial } from "@/lib/helpers/globalHelpers/financialYear";
+import { formatInvoiceNumber } from "@/lib/invoices/firm";
+import type { InvoiceFirm } from "@prisma/client";
 
 type TestCertificateItem = {
   id: string;
@@ -33,6 +32,7 @@ type TestCertificateItem = {
 };
 
 type InvoiceMeta = {
+  firm: InvoiceFirm;
   invoiceNo: number;
   invoiceFy: string;
   invoiceDate?: string | Date | null;
@@ -144,7 +144,7 @@ const InvoiceTestCertificateCopy: FC<InvoiceTestCertificateCopyProps> = ({
 }) => {
   const handlePrint = () => {
     const originalTitle = document.title;
-    document.title = `Test-Certificate-${formatPrefixedFinancialDocumentNumber("", invoice.invoiceFy, invoice.invoiceNo)}`;
+    document.title = `Test-Certificate-${formatInvoiceNumber(invoice)}`;
 
     window.print();
 
@@ -175,7 +175,7 @@ const InvoiceTestCertificateCopy: FC<InvoiceTestCertificateCopyProps> = ({
             const totalPages = items.length * 2;
             const pageOneNumber = index * 2 + 1;
             const pageTwoNumber = index * 2 + 2;
-            const tcNo = `ExTC ${invoice.invoiceFy}/${formatDocumentSerial(invoice.invoiceNo)}-${index + 1}`;
+            const tcNo = `${invoice.firm === "EXPROOF" ? "EXPROOF-TC" : "ExTC"} ${invoice.invoiceFy}/${formatDocumentSerial(invoice.invoiceNo)}-${index + 1}`;
 
             return (
               <div key={item.id} className="contents">

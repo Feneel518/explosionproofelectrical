@@ -3,8 +3,8 @@ import { draftItems, loadVariantItems, type DraftKind, type PreparedDraft } from
 
 type Db = Prisma.TransactionClient;
 
-export async function readyPreparation(db: Pick<Db, "gmailDraftPreparation">, userId: string, threadId: string, kind: DraftKind) {
-  const row = await db.gmailDraftPreparation.findUnique({ where: { userId_threadId_kind: { userId, threadId, kind } }, select: { status: true, result: true } });
+export async function readyPreparation(db: Pick<Db, "gmailDraftPreparation">, connectionId: string, threadId: string, kind: DraftKind) {
+  const row = await db.gmailDraftPreparation.findUnique({ where: { connectionId_threadId_kind: { connectionId, threadId, kind } }, select: { status: true, result: true } });
   return row?.status === "READY" && row.result ? row.result as unknown as PreparedDraft : null;
 }
 

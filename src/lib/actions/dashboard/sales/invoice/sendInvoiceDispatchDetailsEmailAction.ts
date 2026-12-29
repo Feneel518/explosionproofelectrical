@@ -5,6 +5,7 @@ import transporter from "@/lib/email/nodemailer";
 import { requirePermission } from "@/lib/check/permissions";
 import { prisma } from "@/lib/prisma/db";
 import { formatFinancialDocumentNumber } from "@/lib/helpers/globalHelpers/financialYear";
+import { formatInvoiceNumber } from "@/lib/invoices/firm";
 import {
   escapeEmailHtml,
   renderEmailInfoTable,
@@ -99,6 +100,7 @@ export async function sendInvoiceDispatchDetailsEmailAction(
       select: {
         id: true,
         status: true,
+        firm: true,
         invoiceNo: true,
         invoiceFy: true,
         invoiceDate: true,
@@ -168,10 +170,7 @@ export async function sendInvoiceDispatchDetailsEmailAction(
       };
     }
 
-    const invoiceNumber = formatFinancialDocumentNumber(
-      invoice.invoiceFy,
-      invoice.invoiceNo,
-    );
+    const invoiceNumber = formatInvoiceNumber(invoice);
     const salesOrderNumber = invoice.salesOrder
       ? formatFinancialDocumentNumber(
           invoice.salesOrder.orderFy,

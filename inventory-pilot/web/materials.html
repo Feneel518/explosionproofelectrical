@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Material register | Foundry &amp; stock</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/materials.js" type="module"></script>
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span><div>Foundry &amp; stock<small>Inventory pilot</small></div></div>
+      <nav class="material-nav" aria-label="Material register sections">
+        <button type="button" data-view="register" aria-current="page"><span aria-hidden="true">⇆</span>Material register</button>
+        <button type="button" data-view="archive"><span aria-hidden="true">▤</span>Workbook history</button>
+        <a class="sidebar-link" href="/"><span aria-hidden="true">↖</span>Inventory pilot</a>
+      </nav>
+      <div class="aside-bottom">
+        <span><i></i> Local workspace</span>
+        <a href="/api/backup">Download backup <b aria-hidden="true">↓</b></a>
+      </div>
+    </aside>
+    <main id="material-main" tabindex="-1"><p class="loading">Loading material register…</p></main>
+  </div>
+  <div id="notice" role="status" aria-live="polite"></div>
+  <dialog id="material-dialog" aria-labelledby="material-dialog-title"></dialog>
+</body>
+</html>

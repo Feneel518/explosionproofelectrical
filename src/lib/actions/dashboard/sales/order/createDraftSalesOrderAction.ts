@@ -1,5 +1,6 @@
 "use server";
 
+import { calculateOrderTotals } from "@/lib/helpers/globalHelpers/orderDiscount";
 import { requirePermission } from "@/lib/check/permissions";
 import { getFinancialYearLabel } from "@/lib/helpers/globalHelpers/financialYear";
 import { prisma } from "@/lib/prisma/db";
@@ -250,9 +251,12 @@ export const createDraftSalesOrderAction = async (quotationId?: string | null) =
       };
     });
 
-    const subtotal = mappedItems.reduce(
-      (sum, item) => sum + Number(item.lineSubtotal ?? 0),
-      0,
+    const totals = calculateOrderTotals(
+      mappedItems.reduce(
+        (sum, item) => sum + Number(item.lineSubtotal ?? 0),
+        0,
+      ),
+      quotation.discount,
     );
     const totalOrderedQty = mappedItems.reduce(
       (sum, item) => sum + Number(item.qty ?? 0),
@@ -301,11 +305,11 @@ export const createDraftSalesOrderAction = async (quotationId?: string | null) =
         transportationPayment: quotation.transportationPayment,
         discount: quotation.discount ?? null,
 
-        subtotal,
-        discountTotal: 0,
-        taxableTotal: subtotal,
+        subtotal: totals.subtotal,
+        discountTotal: totals.discountTotal,
+        taxableTotal: totals.total,
         gstTotal: 0,
-        grandTotal: subtotal,
+        grandTotal: totals.total,
 
         totalItemsCount: mappedItems.length,
         totalOrderedQty,

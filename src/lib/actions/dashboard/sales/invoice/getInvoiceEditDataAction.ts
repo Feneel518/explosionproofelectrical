@@ -44,6 +44,7 @@ export async function getInvoiceEditDataAction(invoiceId: string) {
       where: { id: invoiceId },
       select: {
         id: true,
+        firm: true,
         invoiceNo: true,
         invoiceFy: true,
         status: true,

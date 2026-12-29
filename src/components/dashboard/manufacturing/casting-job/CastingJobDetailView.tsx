@@ -73,16 +73,20 @@ type ReceiptRowInput = {
   ratePerKg: number;
 };
 
-export default function CastingJobDetailView({ castingJob }: { castingJob: any }) {
+export default function CastingJobDetailView({ castingJob, canWrite, canReadAccounts }: { castingJob: any; canWrite: boolean; canReadAccounts: boolean }) {
   const router = useRouter();
   const [isPosting, startPosting] = React.useTransition();
   const [isClosing, startClosing] = React.useTransition();
 
   const [receivedAt, setReceivedAt] = React.useState<string>(
-    new Date().toISOString().slice(0, 16),
+    () => {
+      const now = new Date();
+      return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+    },
   );
   const [receivedByName, setReceivedByName] = React.useState<string>("");
   const [receiptRemarks, setReceiptRemarks] = React.useState<string>("");
+  const [confirmedJalan, setConfirmedJalan] = React.useState("");
   const [rows, setRows] = React.useState<Record<string, ReceiptRowInput>>(() => {
     const initial: Record<string, ReceiptRowInput> = {};
     for (const item of castingJob.items ?? []) {
@@ -97,8 +101,8 @@ export default function CastingJobDetailView({ castingJob }: { castingJob: any }
   });
 
   const documentNo = formatFinancialDocumentNumber(castingJob.jobFy, castingJob.jobNo);
-  const canPostReceipt =
-    castingJob.status === "IN_PROGRESS" || castingJob.status === "PARTIAL_RECEIVED";
+  const canPostReceipt = canWrite &&
+    (castingJob.status === "IN_PROGRESS" || castingJob.status === "PARTIAL_RECEIVED");
 
   const onUpdateRow = (
     itemId: string,
@@ -174,13 +178,15 @@ export default function CastingJobDetailView({ castingJob }: { castingJob: any }
       }
 
       toast.success(res.message);
+      setRows((previous) => Object.fromEntries(Object.entries(previous).map(([id, row]) => [id, { ...row, receivedQty: 0, receivedWeightKg: 0 }])));
+      setConfirmedJalan("");
       router.refresh();
     });
   };
 
   const onCloseJob = () => {
     startClosing(async () => {
-      const res = await closeCastingJobAction(castingJob.id);
+      const res = await closeCastingJobAction(castingJob.id, confirmedJalan.trim() ? Number(confirmedJalan) : Number.NaN);
       if (!res.ok) {
         toast.error(res.message);
         return;
@@ -196,8 +202,8 @@ export default function CastingJobDetailView({ castingJob }: { castingJob: any }
         <div className="space-y-1">
           <h1 className="text-2xl font-semibold">{documentNo}</h1>
           <p className="text-sm text-muted-foreground">
-            Worker:{" "}
-            {castingJob.worker ? (
+            {castingJob.worker ? "Casting worker" : "Recipient"}{": "}
+            {castingJob.worker && canReadAccounts ? (
               <Link
                 href={`/dashboard/contractors/workers/${castingJob.worker.id}`}
                 className="hover:underline"
@@ -229,7 +235,7 @@ export default function CastingJobDetailView({ castingJob }: { castingJob: any }
 
       <Card>
         <CardHeader>
-          <CardTitle>Worker Input / Output Position</CardTitle>
+          <CardTitle>Issued metal and casting receipts</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
           {(castingJob.items ?? []).length === 0 ? (
@@ -253,9 +259,15 @@ export default function CastingJobDetailView({ castingJob }: { castingJob: any }
                     value={`${item.receivedQty} / ${formatWeight(item.receivedWeightKg)}`}
                   />
                   <InfoInline
-                    label="Jalan / Pending Weight"
+                    label={castingJob.status === "CLOSED" ? "Unreturned weight at closure" : "Outstanding weight"}
                     value={formatWeight(item.pendingWeightKg)}
                   />
+                  {item.expectedOutputWeightKg != null && (
+                    <InfoInline label="Expected jalan" value={formatWeight(Number(item.issuedWeightKg) - Number(item.expectedOutputWeightKg))} />
+                  )}
+                  {castingJob.status === "CLOSED" && item.expectedOutputWeightKg != null && (
+                    <InfoInline label="Variance from expected jalan" value={formatWeight(Number(item.expectedOutputWeightKg) - Number(item.receivedWeightKg))} />
+                  )}
                 </div>
               </div>
             ))
@@ -271,7 +283,7 @@ export default function CastingJobDetailView({ castingJob }: { castingJob: any }
               value={`${castingJob.totalReceivedQty} / ${formatWeight(castingJob.totalReceivedWeightKg)}`}
             />
             <InfoInline
-              label="Jalan / Yield"
+              label={castingJob.status === "CLOSED" ? "Unreturned weight / Yield" : "Outstanding weight / Yield"}
               value={`${formatWeight(castingJob.totalPendingWeightKg)} / ${Number(castingJob.yieldPercent || 0).toFixed(2)}%`}
             />
           </div>
@@ -365,7 +377,7 @@ export default function CastingJobDetailView({ castingJob }: { castingJob: any }
                     />
                   </div>
                   <div className="space-y-1">
-                    <label className="text-xs">Rate / Kg</label>
+                    <label className="text-xs">{castingJob.workerId ? "Pay rate / kg" : "Job-work rate / kg (optional)"}</label>
                     <Input
                       type="number"
                       min={0}
@@ -399,8 +411,8 @@ export default function CastingJobDetailView({ castingJob }: { castingJob: any }
               ))}
             </div>
 
-            <div className="flex items-center justify-end gap-2">
-              <Button type="button" onClick={onPostReceipt} disabled={isPosting}>
+            <div className="flex justify-end">
+              <Button type="button" onClick={onPostReceipt} disabled={isPosting || isClosing}>
                 {isPosting ? (
                   <>
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -410,14 +422,21 @@ export default function CastingJobDetailView({ castingJob }: { castingJob: any }
                   "Post IN / Receive Casting"
                 )}
               </Button>
-              <Button type="button" variant="outline" onClick={onCloseJob} disabled={isClosing}>
+            </div>
+            <div className="grid items-end gap-3 border-t pt-4 sm:grid-cols-[1fr_auto]">
+              <div className="space-y-1">
+                <label htmlFor="confirmed-jalan" className="text-sm">Confirmed jalan (kg)</label>
+                <Input id="confirmed-jalan" type="number" min={0} step="0.001" value={confirmedJalan} onChange={(event) => setConfirmedJalan(event.target.value)} />
+                <p className="text-xs text-muted-foreground">Enter the outstanding weight only after confirming it was lost in casting.</p>
+              </div>
+              <Button type="button" variant="outline" onClick={onCloseJob} disabled={isClosing || isPosting || !confirmedJalan.trim()}>
                 {isClosing ? (
                   <>
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                     Closing...
                   </>
                 ) : (
-                  "Close Job"
+                  "Close with jalan"
                 )}
               </Button>
             </div>

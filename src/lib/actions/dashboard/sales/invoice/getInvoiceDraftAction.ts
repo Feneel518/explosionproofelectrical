@@ -11,6 +11,7 @@ export const getInvoiceDraftAction = async (id: string) => {
     select: {
       id: true,
       status: true,
+      firm: true,
       invoiceNo: true,
       invoiceFy: true,
       draftData: true,
@@ -40,6 +41,7 @@ export const getInvoiceDraftAction = async (id: string) => {
   return {
     ok: true as const,
     invoiceId: invoice.id,
+    firm: invoice.firm,
     invoiceNo: invoice.invoiceNo,
     invoiceFy: invoice.invoiceFy,
     salesOrderId: invoice.salesOrderId,

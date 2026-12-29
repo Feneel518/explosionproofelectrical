@@ -1,7 +1,9 @@
 "use server";
 
 import { requirePermission } from "@/lib/check/permissions";
+import { getFinalizedReceiptQuantities, getOutstandingPurchaseLines } from "@/lib/purchase/receipt-progress";
 import { issuePurchaseOrderShare } from "@/lib/purchase/sharing";
+import { withSerializableRetry } from "@/lib/prisma/withSerializableRetry";
 import { z } from "zod";
 import transporter from "@/lib/email/nodemailer";
 import { escapeEmailHtml, renderThemedEmailLayout } from "@/lib/email/themeTemplate";
@@ -10,6 +12,7 @@ import { prisma } from "@/lib/prisma/db";
 import type { PurchaseOrderDraft } from "@/lib/types/PurchaseOrderTypes";
 import { revalidatePath } from "next/cache";
 import type { Prisma } from "@prisma/client";
+import type { GrnDraftData } from "../grn/createDraftGrnAction";
 
 const round2 = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
 const number = (value: unknown) => Number.isFinite(Number(value)) ? Number(value) : 0;
@@ -117,17 +120,61 @@ export async function sendPurchaseOrderAction(id: string, recipient: string, mes
 }
 
 export async function createGrnFromPurchaseOrderAction(id: string) {
-  const session = await requirePermission("purchase.write");
   try {
-    const order = await prisma.purchaseOrder.findUnique({ where: { id }, include: { items: { orderBy: { sortOrder: "asc" } } } });
-    if (!order || order.status === "DRAFT" || order.status === "CANCELLED") return { ok: false as const, message: "Only active finalized purchase orders can be received." };
-    const fy = getFinancialYearLabel(new Date());
-    const created = await prisma.$transaction(async (tx) => {
-      const counter = await tx.fiscalCounter.upsert({ where: { key: `GRN:${fy}` }, create: { key: `GRN:${fy}`, value: 1 }, update: { value: { increment: 1 } }, select: { value: true } });
-      const draft = { header: { receivedAt: new Date().toISOString(), supplierId: order.supplierId, supplierName: order.supplierName, supplierInvoiceNo: "", supplierInvoiceDate: "", supplierInvoiceFiles: [], transporterName: "", lrNumber: "", transportationPaid: false, transportationPaidAmount: null, remarks: `Against purchase order ${formatFinancialDocumentNumber(order.poFy, order.poNo)}` }, items: order.items.map((item) => ({ id: crypto.randomUUID(), rawMaterialId: item.rawMaterialId, title: item.title, supplierItemName: item.supplierItemName, sku: item.itemCode, hsnCode: item.hsnCode, unit: item.unit, qty: number(item.qty), unitCost: number(item.unitPrice), discountPercent: number(item.discountPercent), grossAmount: number(item.lineSubtotal), discountAmount: number(item.lineDiscount), effectiveUnitCost: number(item.qty) > 0 ? round2(number(item.lineTaxable) / number(item.qty)) : 0, lineTotal: number(item.lineTaxable), sortOrder: item.sortOrder })) };
-      return tx.goodsReceiptNote.create({ data: { grnNo: counter.value, grnFy: fy, status: "DRAFT", purchaseOrderId: order.id, draftData: draft, draftVersion: 0, createdById: session.user.id, updatedById: session.user.id }, select: { id: true } });
+    const session = await requirePermission("inventory.write");
+    await requirePermission("purchase.read");
+    return await withSerializableRetry(async (tx) => {
+      const lock = `purchase-receipts:${id}`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lock}, 0))`;
+      const order = await tx.purchaseOrder.findUnique({
+        where: { id }, include: { items: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] } },
+      });
+      if (!order || order.status === "DRAFT" || order.status === "CANCELLED") {
+        return { ok: false as const, message: "Only active finalized purchase orders can be received." };
+      }
+      const existing = await tx.goodsReceiptNote.findFirst({
+        where: { purchaseOrderId: id, status: "DRAFT" },
+        orderBy: { createdAt: "desc" },
+        select: { id: true },
+      });
+      if (existing) return { ok: true as const, id: existing.id, existing: true };
+
+      const outstanding = getOutstandingPurchaseLines(order.items, await getFinalizedReceiptQuantities(tx, id));
+      if (!outstanding.length) return { ok: false as const, message: "This purchase order has been fully received." };
+
+      const now = new Date();
+      const fy = getFinancialYearLabel(now);
+      const counter = await tx.fiscalCounter.upsert({
+        where: { key: `GRN:${fy}` }, create: { key: `GRN:${fy}`, value: 1 },
+        update: { value: { increment: 1 } }, select: { value: true },
+      });
+      const draft: GrnDraftData = {
+        header: {
+          receivedAt: now.toISOString(), supplierId: order.supplierId, supplierName: order.supplierName,
+          supplierInvoiceNo: "", supplierInvoiceDate: "", supplierInvoiceFiles: [],
+          transporterName: "", lrNumber: "", transportationPaid: false, transportationPaidAmount: null,
+          remarks: `Against purchase order ${formatFinancialDocumentNumber(order.poFy, order.poNo)}`,
+        },
+        items: outstanding.map(({ item, qty }, sortOrder) => {
+          const unitCost = number(item.unitPrice);
+          const discountPercent = number(item.discountPercent);
+          const grossAmount = round2(qty * unitCost);
+          const discountAmount = round2(grossAmount * discountPercent / 100);
+          const lineTotal = round2(grossAmount - discountAmount);
+          return {
+            id: crypto.randomUUID(), rawMaterialId: item.rawMaterialId, title: item.title,
+            supplierItemName: item.supplierItemName, sku: item.itemCode, hsnCode: item.hsnCode,
+            unit: item.unit, qty, unitCost, discountPercent, grossAmount, discountAmount,
+            effectiveUnitCost: round2(lineTotal / qty), lineTotal, sortOrder,
+          };
+        }),
+      };
+      const created = await tx.goodsReceiptNote.create({
+        data: { grnNo: counter.value, grnFy: fy, status: "DRAFT", purchaseOrderId: id, draftData: draft, createdById: session.user.id, updatedById: session.user.id },
+        select: { id: true },
+      });
+      return { ok: true as const, id: created.id, existing: false };
     });
-    return { ok: true as const, id: created.id };
   } catch (error) { return { ok: false as const, message: error instanceof Error ? error.message : "Could not create GRN." }; }
 }
 

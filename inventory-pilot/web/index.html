@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Foundry &amp; stock | Inventory pilot</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" type="module"></script>
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span><div>Foundry &amp; stock<small>Inventory pilot</small></div></div>
+      <div class="workspaces" aria-label="Workspace">
+        <button type="button" data-workspace="trial">Trial</button><button type="button" data-workspace="demo">Demo</button>
+      </div>
+      <div class="sidebar-sections">
+        <a class="sidebar-link" href="/materials"><span aria-hidden="true">⇆</span>Material register</a>
+        <nav id="nav" aria-label="Sections"></nav>
+      </div>
+      <div class="aside-bottom">
+        <span><i></i> Local workspace</span>
+        <a href="/api/backup">Download backup <b aria-hidden="true">↓</b></a>
+      </div>
+    </aside>
+    <main id="main" tabindex="-1"><p class="loading">Loading inventory…</p></main>
+  </div>
+  <div id="notice" role="status" aria-live="polite"></div>
+  <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+</body>
+</html>

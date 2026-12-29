@@ -125,6 +125,7 @@ export async function finalizeGrnAction(id: string) {
       status: true,
       grnNo: true,
       grnFy: true,
+      purchaseOrderId: true,
       draftData: true,
       draftVersion: true,
     },
@@ -149,6 +150,10 @@ export async function finalizeGrnAction(id: string) {
   if (!draft.items?.length) {
     return { ok: false as const, message: "Add at least one item in GRN." };
   }
+  const invalidItem = draft.items.findIndex((item) => !item.rawMaterialId || Number(toNumber(item.qty).toFixed(3)) <= 0);
+  if (invalidItem >= 0) {
+    return { ok: false as const, message: `Select a material and enter the actual received quantity at row ${invalidItem + 1}. Remove rows for items that did not arrive.` };
+  }
 
   const preparedItems = draft.items.map((item, index) => {
     const qty = Math.max(0, Number(toNumber(item.qty, 0).toFixed(3)));
@@ -159,13 +164,9 @@ export async function finalizeGrnAction(id: string) {
     const lineTotal = round2(Math.max(0, grossAmount - discountAmount));
     const effectiveUnitCost = qty > 0 ? round2(lineTotal / qty) : 0;
 
-    if (!item.rawMaterialId || qty <= 0) {
-      throw new Error(`Invalid GRN item at row ${index + 1}.`);
-    }
-
     return {
       id: item.id || crypto.randomUUID(),
-      rawMaterialId: item.rawMaterialId,
+      rawMaterialId: item.rawMaterialId!,
       title: item.title?.trim() || "Item",
       supplierItemName: item.supplierItemName?.trim() || null,
       sku: item.sku ?? null,
@@ -265,7 +266,23 @@ export async function finalizeGrnAction(id: string) {
     };
   }
 
-  await prisma.$transaction(async (tx) => {
+  const postReceipt = async (tx: Prisma.TransactionClient) => {
+    if (grn.purchaseOrderId && !isUpdatingFinalizedGrn) {
+      const lock = `purchase-receipts:${grn.purchaseOrderId}`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lock}, 0))`;
+      const order = await tx.purchaseOrder.findUnique({
+        where: { id: grn.purchaseOrderId },
+        select: { status: true, supplierId: true, items: { select: { rawMaterialId: true } } },
+      });
+      if (!order || (order.status !== "FINALIZED" && order.status !== "SENT")) {
+        throw new Error("The linked purchase order is no longer open for receipts.");
+      }
+      if (supplierId !== order.supplierId) throw new Error("Use the supplier on the linked purchase order.");
+      const ordered = new Set(order.items.map((item) => item.rawMaterialId));
+      if (preparedItems.some((item) => !ordered.has(item.rawMaterialId))) {
+        throw new Error("This GRN includes a material from outside the linked purchase order.");
+      }
+    }
       await tx.goodsReceiptNote.update({ where: { id: grn.id, status: grn.status, draftVersion: grn.draftVersion }, data: { draftVersion: { increment: 1 } } });
     const previousLedgerRows = await tx.stockLedger.findMany({
       where: {
@@ -378,13 +395,20 @@ export async function finalizeGrnAction(id: string) {
         },
       });
     }
-  }, FINALIZE_TRANSACTION_OPTIONS);
+  };
+
+  try {
+    await prisma.$transaction(postReceipt, FINALIZE_TRANSACTION_OPTIONS);
+  } catch (error) {
+    return { ok: false as const, message: error instanceof Error ? error.message : "Could not post this GRN." };
+  }
 
   revalidatePath("/dashboard/purchase/grn");
   revalidatePath(`/dashboard/purchase/grn/${id}`);
   revalidatePath("/dashboard/inventory/stock");
   revalidatePath("/dashboard/inventory/movements");
   revalidatePath("/dashboard/inventory/go-live");
+  if (grn.purchaseOrderId) revalidatePath(`/dashboard/purchase/orders/${grn.purchaseOrderId}`);
 
   return {
     ok: true as const,

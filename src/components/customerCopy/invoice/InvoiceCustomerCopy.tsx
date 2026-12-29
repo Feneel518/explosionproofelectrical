@@ -15,7 +15,8 @@ import A4Page from "@/components/customerCopy/A4Page";
 import DocumentFooter from "@/components/customerCopy/DocumentFooter";
 import DocumentHeader from "@/components/customerCopy/DocumentHeader";
 import DocumentHeaderSmall from "@/components/customerCopy/DocumentHeaderSmall";
-import { formatPrefixedFinancialDocumentNumber } from "@/lib/helpers/globalHelpers/financialYear";
+import { formatInvoiceNumber, formatPrintedInvoiceNumber } from "@/lib/invoices/firm";
+import type { InvoiceFirm } from "@prisma/client";
 
 type InvoiceItemView = {
   id: string;
@@ -31,6 +32,7 @@ type InvoiceItemView = {
 
 type InvoiceView = {
   id: string;
+  firm: InvoiceFirm;
   invoiceNo: number;
   invoiceFy: string;
   invoiceDate?: string | Date | null;
@@ -118,7 +120,7 @@ const InvoiceCustomerCopy: FC<InvoiceCustomerCopyProps> = ({ invoice }) => {
 
   const handlePrint = () => {
     const originalTitle = document.title;
-    document.title = `Invoice-${formatPrefixedFinancialDocumentNumber("", invoice.invoiceFy, invoice.invoiceNo)}`;
+    document.title = `Invoice-${formatInvoiceNumber(invoice)}`;
 
     window.print();
 
@@ -192,11 +194,7 @@ const InvoiceCustomerCopy: FC<InvoiceCustomerCopyProps> = ({ invoice }) => {
 
                         <div className=" text-right">
                           <div className="text-lg font-semibold">
-                            {formatPrefixedFinancialDocumentNumber(
-                              "ExIN-",
-                              invoice.invoiceFy,
-                              invoice.invoiceNo,
-                            )}
+                            {formatPrintedInvoiceNumber(invoice)}
                           </div>
                           <div className="text-xs">
                             Invoice Date: {fmtDate(invoice.invoiceDate)}

@@ -2,6 +2,7 @@
 import { quotationStatusAfterOrderUnlink } from "@/lib/quotations/recordDelivery";
 import { inheritQuotationConversations } from "@/lib/gmail/salesConversation";
 
+import { calculateOrderTotals } from "@/lib/helpers/globalHelpers/orderDiscount";
 import { requirePermission } from "@/lib/check/permissions";
 import { prisma } from "@/lib/prisma/db";
 import { FINALIZE_TRANSACTION_OPTIONS } from "@/lib/prisma/transactionOptions";
@@ -137,11 +138,13 @@ export const finalizeSalesOrderAction = async (id: string) => {
       };
     });
 
-    const subtotal = preparedItems.reduce(
-      (acc, item) => acc + item.lineSubtotal,
-      0,
+    const totals = calculateOrderTotals(
+      preparedItems.reduce((acc, item) => acc + item.lineSubtotal, 0),
+      draft.header?.discount,
     );
-    const grandTotal = subtotal;
+    if (totals.error) {
+      return { ok: false as const, message: totals.error };
+    }
 
     if (quotationId) {
       const quotation = await prisma.quotation.findUnique({
@@ -247,11 +250,11 @@ export const finalizeSalesOrderAction = async (id: string) => {
           transportationPayment:
             draft.header?.transportationPayment ?? "TO_PAY",
           discount: draft.header?.discount ?? null,
-          subtotal,
-          discountTotal: 0,
-          taxableTotal: subtotal,
+          subtotal: totals.subtotal,
+          discountTotal: totals.discountTotal,
+          taxableTotal: totals.total,
           gstTotal: 0,
-          grandTotal,
+          grandTotal: totals.total,
           totalItemsCount: preparedItems.length,
           totalOrderedQty: preparedItems.reduce(
             (acc, item) => acc + item.qty,

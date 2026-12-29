@@ -25,6 +25,7 @@ import {
   SalesOrderSchema,
 } from "@/lib/validators/dashboard/sales/orders/OrderValidator";
 
+import { calculateOrderTotals } from "@/lib/helpers/globalHelpers/orderDiscount";
 import SalesOrderHeaderTab from "./Form/SalesOrderHeaderTab";
 import SalesOrderItemsTab from "./Form/SalesOrderItemsTab";
 import { confirmDraftPrices, DraftPriceCheck } from "../DraftPriceCheck";
@@ -180,10 +181,14 @@ const SalesOrderFormNew: FC<SalesOrderFormNewProps> = ({
 
   const watchedItems = form.watch("items") ?? [];
 
-  const subtotal = watchedItems.reduce(
-    (acc, item) => acc + Number(item.qty || 0) * Number(item.unitPrice || 0),
-    0,
+  const totals = calculateOrderTotals(
+    watchedItems.reduce(
+      (acc, item) => acc + Number(item.qty || 0) * Number(item.unitPrice || 0),
+      0,
+    ),
+    form.watch("header.discount"),
   );
+  const { subtotal, discountTotal, total } = totals;
 
   const totalOrderedQty = watchedItems.reduce(
     (acc, item) => acc + Number(item.qty || 0),
@@ -207,8 +212,12 @@ const SalesOrderFormNew: FC<SalesOrderFormNewProps> = ({
 
   React.useEffect(() => {
     form.setValue("header.subtotal", subtotal, { shouldValidate: false });
-    form.setValue("header.taxableTotal", subtotal, { shouldValidate: false });
-    form.setValue("header.grandTotal", subtotal, { shouldValidate: false });
+    form.setValue("header.discountTotal", discountTotal, {
+      shouldValidate: false,
+    });
+    form.setValue("header.taxableTotal", total, { shouldValidate: false });
+    form.setValue("header.gstTotal", 0, { shouldValidate: false });
+    form.setValue("header.grandTotal", total, { shouldValidate: false });
 
     form.setValue("header.totalItemsCount", watchedItems.length, {
       shouldValidate: false,
@@ -255,6 +264,8 @@ const SalesOrderFormNew: FC<SalesOrderFormNewProps> = ({
     });
   }, [
     subtotal,
+    discountTotal,
+    total,
     totalOrderedQty,
     totalDispatchedQty,
     totalInvoicedQty,
@@ -287,7 +298,10 @@ const SalesOrderFormNew: FC<SalesOrderFormNewProps> = ({
       const valid = await form.trigger(undefined, { shouldFocus: true });
 
       if (!valid) {
-        toast.error("Please fix form errors before finalizing");
+        toast.error(
+          form.formState.errors.header?.discount?.message ??
+            "Please fix form errors before finalizing",
+        );
         return;
       }
 
@@ -739,6 +753,8 @@ const SalesOrderFormNew: FC<SalesOrderFormNewProps> = ({
                   totalInvoicedQty={totalInvoicedQty}
                   totalPendingQty={totalPendingQty}
                   subtotal={subtotal}
+                  discountTotal={discountTotal}
+                  total={total}
                 />
               </TabsContent>
 
@@ -753,6 +769,8 @@ const SalesOrderFormNew: FC<SalesOrderFormNewProps> = ({
                   removeItem={removeItem}
                   watchedItemsLength={watchedItems.length}
                   subtotal={subtotal}
+                  discountTotal={discountTotal}
+                  total={total}
                 />
               </TabsContent>
             </Tabs>

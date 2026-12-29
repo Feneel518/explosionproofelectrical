@@ -28,14 +28,14 @@ async function orderWithPo(poNumbers: string[]) {
 
 export async function getGmailDraftSuggestionAction(id: string) {
   const { user } = await requirePermission("sales.read");
-  const message = await prisma.gmailNotification.findFirst({ where: { id: z.string().uuid().parse(id), userId: user.id }, select: { threadId: true, category: true, status: true, subject: true, sender: true, bodyText: true } });
+  const message = await prisma.gmailNotification.findFirst({ where: { id: z.string().uuid().parse(id), userId: user.id }, select: { threadId: true, connectionId: true, category: true, status: true, subject: true, sender: true, bodyText: true } });
   if (!message) throw new Error("Email not found.");
   const [links, rows, connection] = await Promise.all([
-    prisma.gmailThreadLink.findMany({ where: { userId: user.id, threadId: message.threadId }, select: {
+    prisma.gmailThreadLink.findMany({ where: { connectionId: message.connectionId, threadId: message.threadId }, select: {
       quotation: { select: { quoteFy: true, quoteNo: true, status: true, deletedAt: true, convertedToOrderAt: true } }, salesOrder: { select: { deletedAt: true } },
     } }),
-    prisma.gmailDraftPreparation.findMany({ where: { userId: user.id, threadId: message.threadId } }),
-    prisma.gmailConnection.findUnique({ where: { userId: user.id }, select: { autoPrepareDrafts: true } }),
+    prisma.gmailDraftPreparation.findMany({ where: { connectionId: message.connectionId, threadId: message.threadId } }),
+    prisma.gmailConnection.findUnique({ where: { id: message.connectionId }, select: { autoPrepareDrafts: true } }),
   ]);
   const quotations = links.flatMap(link => link.quotation && !link.quotation.deletedAt ? [link.quotation] : []);
   const hasOrder = links.some(link => link.salesOrder && !link.salesOrder.deletedAt);
@@ -83,10 +83,10 @@ export async function setGmailCategoryAction(id: string, category: MailCategory)
 export async function dismissGmailDraftAction(id: string, kind: DraftKind) {
   const { user } = await requirePermission("sales.write");
   draftKind.parse(kind);
-  const message = await prisma.gmailNotification.findFirst({ where: { id: z.string().uuid().parse(id), userId: user.id }, select: { id: true, threadId: true } });
+  const message = await prisma.gmailNotification.findFirst({ where: { id: z.string().uuid().parse(id), userId: user.id }, select: { id: true, threadId: true, connectionId: true } });
   if (!message) throw new Error("Email not found.");
-  await prisma.gmailDraftPreparation.upsert({ where: { userId_threadId_kind: { userId: user.id, threadId: message.threadId, kind } },
-    create: { userId: user.id, threadId: message.threadId, kind, notificationId: message.id, status: "DISMISSED" }, update: { status: "DISMISSED", leaseUntil: null } });
+  await prisma.gmailDraftPreparation.upsert({ where: { connectionId_threadId_kind: { connectionId: message.connectionId, threadId: message.threadId, kind } },
+    create: { userId: user.id, connectionId: message.connectionId, threadId: message.threadId, kind, notificationId: message.id, status: "DISMISSED" }, update: { status: "DISMISSED", leaseUntil: null } });
 }
 
 /** Full catalogue details for a product chosen from a line's alternatives. */

@@ -203,6 +203,7 @@ export type GetSalesOrderByIdData = Prisma.SalesOrderGetPayload<{
       };
       select: {
         id: true;
+        firm: true;
         invoiceNo: true;
         invoiceFy: true;
         status: true;

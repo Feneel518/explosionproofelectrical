@@ -12,6 +12,7 @@ const schema = z.object({
   header: z.object({
     discountType: z.enum(["PERCENTAGE", "AMOUNT"]).default("AMOUNT"),
     discountValue: z.number().finite().min(0).max(1e10).default(0),
+    firm: z.enum(["EXPLOSION_PROOF", "EXPROOF"]).optional(),
     invoiceNo: z.number().int().positive().optional(), salesOrderId: id, customerId: id,
     invoiceDate: date, dueDate: date, dispatchDate: date, poDate: date,
     poNumber: text, clientNameSnapshot: text, citySnapshot: text, stateSnapshot: text, gstinSnapshot: text,

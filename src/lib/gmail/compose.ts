@@ -16,6 +16,8 @@ const addresses = z.array(z.email().max(254)).max(50);
 
 export const composeSchema = z.object({
   mode: z.enum(COMPOSE_MODES),
+  /** The mailbox a new email is sent from. Replies and forwards always use the original email's mailbox. */
+  mailboxId: z.string().uuid().optional(),
   notificationId: z.string().uuid().optional(),
   messageId: z.string().regex(/^[a-zA-Z0-9_-]{1,200}$/).optional(),
   to: addresses, cc: addresses.default([]), bcc: addresses.default([]),

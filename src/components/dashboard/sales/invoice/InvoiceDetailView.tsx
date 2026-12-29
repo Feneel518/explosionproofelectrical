@@ -17,6 +17,7 @@ import { updateInvoiceLrCopyAction } from "@/lib/actions/dashboard/sales/invoice
 import InvoicePackingStickerDialog from "@/components/customerCopy/invoice/InvoicePackingStickerDialog";
 import InvoiceTestCertificateDialog from "@/components/customerCopy/invoice/InvoiceTestCertificateDialog";
 import { formatFinancialDocumentNumber } from "@/lib/helpers/globalHelpers/financialYear";
+import { formatInvoiceNumber } from "@/lib/invoices/firm";
 import InvoicePaymentReminderCard from "./InvoicePaymentReminderCard";
 import InvoiceDispatchDetailsEmailDialog from "./InvoiceDispatchDetailsEmailDialog";
 import { formatCurrencyINR } from "@/lib/helpers/globalHelpers/formatCurrency";
@@ -220,10 +221,7 @@ export default function InvoiceDetailView({ invoice }: Props) {
           <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
             <div className="space-y-1">
               <CardTitle className="text-2xl">
-                {formatFinancialDocumentNumber(
-                  invoice.invoiceFy,
-                  invoice.invoiceNo,
-                )}
+                {formatInvoiceNumber(invoice)}
               </CardTitle>
               <p className="text-muted-foreground">{displayClientHeading}</p>
             </div>

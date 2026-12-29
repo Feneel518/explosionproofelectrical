@@ -74,6 +74,129 @@ test('stopping and starting product serials controls generation and invoice requ
   assert.equal(serial.status, 'INVOICED');
 });
 
+test('a supplier-only job can issue ingot and receive castings without creating payroll entries', async () => {
+  const supplier = { id: 'foundry', companyName: 'Fixture Die Holder' };
+  const draft = { header: { workerType: 'JOB_WORK', supplierId: supplier.id }, items: [
+    { id: 'metal', inputRawMaterialId: 'ingot', inputTitle: 'Ingot', inputUnit: 'Kg', issuedWeightKg: 50, expectedJalanPercent: 5 },
+  ] };
+  const job = { id: 'job', status: 'DRAFT', jobNo: 1, jobFy: '26-27', draftData: draft, draftVersion: 1 };
+  const jobs = { findUnique: async () => job, update: async ({ data }) => { Object.assign(job, data); } };
+  const stock = [];
+  const tx = {
+    $executeRaw: async () => undefined,
+    castingJob: jobs,
+    castingJobItem: {
+      deleteMany: async () => undefined, create: async ({ data }) => { job.items = [data]; },
+      update: async ({ data }) => { Object.assign(job.items[0], data); }, findMany: async () => job.items,
+    },
+    castingJobReceipt: { findFirst: async () => null, create: async () => ({ id: 'receipt' }) },
+    castingJobReceiptItem: { create: async ({ data }) => assert.equal(data.laborAmount, 0) },
+    castingWorkerRate: { upsert: async () => assert.fail('supplier receipts must not create payroll rates') },
+  };
+  const prisma = {
+    castingJob: jobs, inventorySetting: { findUnique: async () => null }, worker: { findFirst: async () => null }, supplier: { findFirst: async () => supplier },
+    rawMaterial: { findMany: async () => [{ id: 'ingot', unit: 'Kg' }] },
+    stockBalance: { findMany: async () => [{ rawMaterialId: 'ingot', qtyOnHand: 50 }] },
+    castingMaster: { findMany: async () => [{ id: 'body', castingItemName: 'Body', unit: 'Nos' }] },
+    $transaction: async callback => callback(tx),
+  };
+  const mocks = {
+    '@/lib/check/permissions': permissions, '@/lib/prisma/db': { prisma },
+    '@/lib/helpers/inventory/postStockMovement': { postStockMovement: async (_, row) => stock.push(row) },
+    '@/lib/contractors/periodLock': { assertPayrollPeriodOpen: async () => assert.fail('supplier receipts do not belong to a payroll period') },
+    'next/cache': { revalidatePath: () => {} },
+  };
+  const directory = 'src/lib/actions/dashboard/manufacturing/casting-job/';
+  const { finalizeCastingJobAction } = load(directory + 'finalizeCastingJobAction', mocks);
+  const { postCastingJobReceiptAction } = load(directory + 'postCastingJobReceiptAction', mocks);
+  const { closeCastingJobAction } = load(directory + 'closeCastingJobAction', mocks);
+  const issued = await finalizeCastingJobAction(job.id);
+  assert.equal(issued.ok, true, issued.message);
+  assert.equal(job.workerNameSnapshot, supplier.companyName);
+  assert.equal(job.workerId, null);
+  assert.equal(job.items[0].expectedOutputWeightKg, 47.5);
+  const received = await postCastingJobReceiptAction({ castingJobId: job.id, items: [
+    { castingJobItemId: 'metal', outputCastingId: 'body', receivedQty: 95, receivedWeightKg: 47.5, ratePerKg: 0 },
+  ] });
+  assert.equal(received.ok, true, received.message);
+  assert.deepEqual(stock.map(row => [row.movementType, row.qty, row.actorName]), [['OUT', 50, supplier.companyName], ['IN', 95, supplier.companyName]]);
+  assert.equal(job.totalPendingWeightKg, 2.5);
+  assert.equal((await closeCastingJobAction(job.id, 1.5)).ok, false);
+  assert.equal(job.status, 'PARTIAL_RECEIVED');
+  assert.equal((await closeCastingJobAction(job.id, 2.5)).ok, true);
+  assert.equal(job.status, 'CLOSED');
+});
+
+test('the next PO receipt uses the finalized GRN balance and reopens an existing draft', async () => {
+  const order = { id: 'order', status: 'FINALIZED', poFy: '26-27', poNo: 1, items: [
+    { rawMaterialId: 'ingot', title: 'Ingot', qty: 1000, unit: 'Kg', unitPrice: 100, discountPercent: 5 },
+  ] };
+  let draft;
+  const received = [{ rawMaterialId: 'ingot', _sum: { qty: 992.125 } }];
+  const prisma = {
+    purchaseOrder: { findUnique: async () => order },
+    goodsReceiptNote: { findFirst: async () => draft, create: async ({ data }) => (draft = { id: 'draft', ...data }) },
+    goodsReceiptNoteItem: { groupBy: async () => received },
+    fiscalCounter: { upsert: async () => ({ value: 2 }) },
+    $executeRaw: async () => undefined,
+    $transaction: async callback => callback(prisma),
+  };
+  const { createGrnFromPurchaseOrderAction } = load('src/lib/actions/dashboard/purchase/order/purchaseOrderActions', {
+    '@/lib/check/permissions': permissions, '@/lib/prisma/db': { prisma },
+    '@/lib/email/nodemailer': {}, 'next/cache': { revalidatePath: () => {} },
+  });
+  const result = await createGrnFromPurchaseOrderAction(order.id);
+  assert.equal(result.ok, true, result.message);
+  assert.equal(draft.draftData.items[0].qty, 7.875);
+  assert.equal(draft.draftData.items[0].grossAmount, 787.5);
+  assert.equal((await createGrnFromPurchaseOrderAction(order.id)).existing, true);
+  draft = null;
+  received[0]._sum.qty = 1000;
+  assert.match((await createGrnFromPurchaseOrderAction(order.id)).message, /fully received/i);
+  assert.equal(draft, null);
+});
+
+test('a linked GRN posts the scale weight and rejects items outside its PO', async () => {
+  const grn = { id: 'grn', status: 'DRAFT', grnFy: '26-27', grnNo: 1, purchaseOrderId: 'po', draftVersion: 1,
+    draftData: { header: { supplierId: 'supplier' }, items: [{ id: 'line', rawMaterialId: 'metal', title: 'Ingot', qty: 992.125, unitCost: 10 }] } };
+  const movements = [];
+  const prisma = {
+    goodsReceiptNote: { findUnique: async () => grn, update: async () => undefined },
+    goodsReceiptNoteItem: { deleteMany: async () => undefined, create: async ({ data }) => assert.equal(data.qty, 992.125) },
+    purchaseOrder: { findUnique: async () => ({ status: 'FINALIZED', supplierId: 'supplier', items: [{ rawMaterialId: 'metal' }] }) },
+    stockLedger: { findMany: async () => [] },
+    rawMaterial: { findMany: async () => [{ id: grn.draftData.items[0].rawMaterialId }], updateMany: async () => undefined },
+    inventorySetting: { findUnique: async () => null },
+    supplier: { findFirst: async () => ({ id: 'supplier', companyName: 'Fixture Supplier' }) },
+    $executeRaw: async () => undefined,
+    $transaction: async callback => callback(prisma),
+  };
+  const { finalizeGrnAction } = load('src/lib/actions/dashboard/purchase/grn/finalizeGrnAction', {
+    '@/lib/check/inventoryAccess': { requireInventoryAccess: async () => ({ user }) },
+    '@/lib/prisma/db': { prisma }, 'next/cache': { revalidatePath: () => {} },
+    '@/lib/helpers/inventory/postStockMovement': { postStockMovement: async (_, movement) => movements.push(movement) },
+  });
+  assert.equal((await finalizeGrnAction(grn.id)).ok, true);
+  assert.deepEqual(movements.map(row => [row.referenceId, row.rawMaterialId, row.qty]), [['grn', 'metal', 992.125]]);
+  grn.draftData.items[0].rawMaterialId = 'different-metal';
+  assert.match((await finalizeGrnAction(grn.id)).message, /outside the linked purchase order/);
+  assert.equal(movements.length, 1);
+});
+
+test('manufacturing links match the operator’s dashboard access', async () => {
+  const { renderToStaticMarkup } = require('react-dom/server');
+  const { default: Manufacturing } = load('src/app/dashboard/manufacturing/page', {
+    '@/lib/check/permissions': { requirePagePermission: async required => {
+      assert.equal(required, 'production.read');
+      return { user: { email: 'production@example.test', emailVerified: true } };
+    } },
+    '@/lib/check/permissionPolicy': { hasPermission: (_, permission) => ['production.read', 'master.read'].includes(permission) },
+  });
+  const html = renderToStaticMarkup(await Manufacturing());
+  assert.match(html, /href="\/dashboard\/manufacturing\/casting-jobs"/);
+  assert.match(html, /href="\/dashboard\/casting-masters"/);
+  assert.doesNotMatch(html, /href="\/dashboard\/(purchase|inventory|sales)\//);
+});
 function meetTwo() {
   let count = 0, release;
   const ready = new Promise(resolve => { release = resolve; });

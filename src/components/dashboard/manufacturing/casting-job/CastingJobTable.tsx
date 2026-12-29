@@ -167,6 +167,10 @@ export default function CastingJobTable({
                     {job.totalReceivedQty} / {formatWeight(job.totalReceivedWeightKg)}
                   </div>
                 </div>
+                <div>
+                  <div className="text-xs text-muted-foreground">{job.status === "CLOSED" ? "Unreturned at closure" : "Weight outstanding"}</div>
+                  <div>{formatWeight(job.totalPendingWeightKg)}</div>
+                </div>
               </div>
 
               <div className="mt-3 flex justify-end">
@@ -182,12 +186,12 @@ export default function CastingJobTable({
           <TableHeader>
             <TableRow>
               <TableHead className="text-white">Job No</TableHead>
-              <TableHead className="text-white">Worker</TableHead>
+              <TableHead className="text-white">Recipient</TableHead>
               <TableHead className="text-white">Status</TableHead>
               <TableHead className="text-white">Issue / ETA</TableHead>
               <TableHead className="text-white">Issued</TableHead>
               <TableHead className="text-white">Received</TableHead>
-              <TableHead className="text-white">Pending</TableHead>
+              <TableHead className="text-white">Metal balance</TableHead>
               <TableHead className="text-white">Yield %</TableHead>
               <TableHead className="w-[120px] text-right text-white">Actions</TableHead>
             </TableRow>
@@ -220,7 +224,7 @@ export default function CastingJobTable({
                     <div>{job.workerNameSnapshot}</div>
                     <div className="text-xs text-muted-foreground">
                       {workerTypeLabel(job.workerType)}
-                      {job.supplier?.companyName
+                      {job.supplier?.companyName && job.supplier.companyName !== job.workerNameSnapshot
                         ? ` • ${job.supplier.companyName}`
                         : ""}
                     </div>
@@ -246,7 +250,10 @@ export default function CastingJobTable({
                       {formatWeight(job.totalReceivedWeightKg)}
                     </div>
                   </TableCell>
-                  <TableCell>{formatWeight(job.totalPendingWeightKg)}</TableCell>
+                  <TableCell>
+                    <div>{formatWeight(job.totalPendingWeightKg)}</div>
+                    <div className="text-xs text-muted-foreground">{job.status === "CLOSED" ? "Unreturned at closure" : "Outstanding"}</div>
+                  </TableCell>
                   <TableCell>
                     {job.yieldPercent == null ? "-" : `${Number(job.yieldPercent).toFixed(2)}%`}
                   </TableCell>

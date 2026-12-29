@@ -1,0 +1,92 @@
+.search {
+  width: min(100%, 62rem);
+  min-height: 58vh;
+  padding: clamp(2rem, 6vw, 5.5rem) clamp(1rem, 4vw, 3.5rem);
+  margin-inline: auto;
+}
+
+.search h1 {
+  font-family: var(--font-industrial-display), sans-serif;
+  font-size: clamp(2.75rem, 6vw, 5rem);
+  font-weight: 600;
+  line-height: 1;
+}
+
+.form {
+  display: flex;
+  gap: .6rem;
+  margin-block: 1.5rem 2rem;
+}
+
+.form input {
+  flex: 1;
+  min-width: 0;
+  min-height: 3.4rem;
+  border: 1px solid #7798af;
+  background: #0e3148;
+  color: #f0f2ed;
+  padding-inline: 1rem;
+  font-size: 1rem;
+  color-scheme: dark;
+}
+
+.form input::placeholder { color: #afcadf; }
+.form input:focus-visible { outline: 2px solid #83bce6; outline-offset: 2px; }
+
+.form button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .55rem;
+  background: #b9d8ed;
+  color: #072436;
+  font-weight: 700;
+  padding-inline: 1.2rem;
+}
+
+.form button:hover { background: #d4eafa; }
+
+.search p.status {
+  color: #c8dce9;
+  margin-bottom: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.results, .examples { padding: 0; margin: 0; list-style: none; }
+.results { border-block-start: 1px solid var(--line); }
+.results li { border-block-end: 1px solid var(--line); }
+
+.result {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: .75rem;
+  padding: 1rem .5rem;
+}
+
+.result:hover { background: #0e3148; }
+.type, .identifier, .result > svg { color: #b9d8ed; }
+.type, .identifier { font: .75rem var(--font-industrial-mono), monospace; }
+
+.search .resultText h2 {
+  font-size: 1.125rem;
+  font-weight: 650;
+  letter-spacing: -.015em;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.resultText .identifier { display: block; margin-top: .3rem; }
+.search .resultText p { margin-top: .35rem; color: #c8dce9; line-height: 1.55; overflow-wrap: anywhere; }
+.examples { display: flex; flex-wrap: wrap; gap: .5rem; }
+.examples a { display: block; border: 1px solid #7798af; padding: .65rem .8rem; color: #e2edf4; }
+.examples a:hover { background: #0e3148; }
+
+@media (max-width: 38rem) {
+  .form { gap: .4rem; }
+  .form input { padding-inline: .65rem; }
+  .form button { padding-inline: .75rem; }
+  .form button svg { display: none; }
+  .result { grid-template-columns: minmax(0, 1fr) auto; gap: .35rem .55rem; }
+  .type { grid-column: 1 / -1; }
+}

@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatFinancialDocumentNumber } from "@/lib/helpers/globalHelpers/financialYear";
+import { formatInvoiceNumber } from "@/lib/invoices/firm";
 import { prisma } from "@/lib/prisma/db";
 
 export const dynamic = "force-dynamic";
@@ -62,6 +63,7 @@ export default async function SerialDetailPage({ params }: { params: Promise<{ i
           invoice: {
             select: {
               id: true,
+              firm: true,
               invoiceNo: true,
               invoiceFy: true,
               status: true,
@@ -159,7 +161,7 @@ export default async function SerialDetailPage({ params }: { params: Promise<{ i
           <Card>
             <CardHeader><CardTitle>Invoice assignment</CardTitle></CardHeader>
             <CardContent className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-              <Value label="Invoice number"><Link className="text-primary hover:underline" href={`/dashboard/sales/invoices/${invoice.id}`}>{formatFinancialDocumentNumber(invoice.invoiceFy, invoice.invoiceNo)}</Link></Value>
+              <Value label="Invoice number"><Link className="text-primary hover:underline" href={`/dashboard/sales/invoices/${invoice.id}`}>{formatInvoiceNumber(invoice)}</Link></Value>
               <Value label="Invoice status">{invoice.status}</Value>
               <Value label="Invoice date">{format(invoice.invoiceDate, "dd MMM yyyy")}</Value>
               <Value label="Invoice item">{item.title}</Value>

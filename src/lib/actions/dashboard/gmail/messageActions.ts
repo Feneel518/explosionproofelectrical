@@ -12,6 +12,8 @@ import { draftKindFor, mailCategories } from "@/lib/gmail/category";
 import { needsWhere, linkedThreadIds as openThreadLinks } from "@/lib/gmail/needs";
 
 const inboxFilters = z.object({
+  /** One connected mailbox, or all of them. */
+  mailbox: z.union([z.literal("ALL"), z.string().uuid()]).default("ALL"),
   search: z.string().trim().max(250).default(""), sender: z.string().trim().max(250).default(""),
   read: z.enum(["ALL", "UNREAD", "READ"]).default("ALL"),
   status: z.enum(["ALL", "NEW", "IN_PROGRESS", "DONE"]).default("ALL"),
@@ -55,6 +57,7 @@ export async function listGmailMessagesAction(input: InboxFilters = {}) {
       : {};
   const where: Prisma.GmailNotificationWhereInput = {
     userId: user.id,
+    ...(filters.mailbox !== "ALL" ? { connectionId: filters.mailbox } : {}),
     ...(filters.search ? { OR: ["subject", "sender", "snippet", "bodyText", "internalNote"].map(field => ({ [field]: { contains: filters.search, mode: "insensitive" } })) } : {}),
     ...(filters.sender ? { sender: { contains: filters.sender, mode: "insensitive" } } : {}),
     ...(filters.read !== "ALL" ? { readAt: filters.read === "UNREAD" ? null : { not: null } } : {}),
@@ -69,7 +72,7 @@ export async function listGmailMessagesAction(input: InboxFilters = {}) {
   const pageSize = 30;
   const [rows, total, unindexed] = await Promise.all([
     prisma.gmailNotification.findMany({ where, orderBy: [{ receivedAt: "desc" }, { id: "desc" }], skip: (filters.page - 1) * pageSize, take: pageSize, select: {
-      id: true, threadId: true, subject: true, sender: true, snippet: true, receivedAt: true, readAt: true, hasAttachments: true, starred: true, status: true, category: true,
+      id: true, connectionId: true, threadId: true, subject: true, sender: true, snippet: true, receivedAt: true, readAt: true, hasAttachments: true, starred: true, status: true, category: true,
     } }),
     prisma.gmailNotification.count({ where }),
     prisma.gmailNotification.count({ where: { userId: user.id, contentIndexedAt: null } }),
@@ -77,18 +80,18 @@ export async function listGmailMessagesAction(input: InboxFilters = {}) {
   const threadIds = [...new Set(rows.map(row => row.threadId))];
   const [links, drafts] = await Promise.all([
     prisma.gmailThreadLink.findMany({ where: { userId: user.id, threadId: { in: threadIds } }, select: {
-      threadId: true, quotation: { select: { quoteFy: true, quoteNo: true, deletedAt: true } }, salesOrder: { select: { orderFy: true, orderNo: true, deletedAt: true } },
+      connectionId: true, threadId: true, quotation: { select: { quoteFy: true, quoteNo: true, deletedAt: true } }, salesOrder: { select: { orderFy: true, orderNo: true, deletedAt: true } },
     } }),
-    prisma.gmailDraftPreparation.findMany({ where: { userId: user.id, threadId: { in: threadIds } }, select: { threadId: true, kind: true, status: true, itemCount: true } }),
+    prisma.gmailDraftPreparation.findMany({ where: { userId: user.id, threadId: { in: threadIds } }, select: { connectionId: true, threadId: true, kind: true, status: true, itemCount: true } }),
   ]);
   return { total, pageSize, unindexed, messages: rows.map(row => {
-    const rowLinks = links.filter(link => link.threadId === row.threadId);
+    const rowLinks = links.filter(link => link.connectionId === row.connectionId && link.threadId === row.threadId);
     const hasOrder = rowLinks.some(link => link.salesOrder && !link.salesOrder.deletedAt), hasQuotation = rowLinks.some(link => link.quotation && !link.quotation.deletedAt);
     const kind = draftKindFor(row.category);
     // Suggest only what is missing: an order email may already have its quotation linked.
     const suggest = row.status !== "DONE" && kind && !hasOrder && !(kind === "QUOTATION" && hasQuotation) ? kind : null;
-    const draft = suggest ? drafts.find(item => item.threadId === row.threadId && item.kind === suggest) : undefined;
-    return { ...row, receivedAt: row.receivedAt.toISOString(), read: !!row.readAt,
+    const draft = suggest ? drafts.find(item => item.connectionId === row.connectionId && item.threadId === row.threadId && item.kind === suggest) : undefined;
+    return { ...row, mailboxId: row.connectionId, receivedAt: row.receivedAt.toISOString(), read: !!row.readAt,
       suggest: suggest && draft?.status !== "DISMISSED" ? { kind: suggest, ready: draft?.status === "READY" ? draft.itemCount : 0, reading: draft?.status === "PROCESSING" } : null,
       links: rowLinks.flatMap(link => link.quotation && !link.quotation.deletedAt ? [`Quote ${link.quotation.quoteFy}/${link.quotation.quoteNo}`] : link.salesOrder && !link.salesOrder.deletedAt ? [`Order ${link.salesOrder.orderFy}/${link.salesOrder.orderNo}`] : []),
     };
@@ -97,19 +100,17 @@ export async function listGmailMessagesAction(input: InboxFilters = {}) {
 export type InboxPageData = Awaited<ReturnType<typeof listGmailMessagesAction>>;
 
 const conversationState = (notification: GmailNotification, email: string) => ({
-  id: notification.id, email, threadId: notification.threadId, subject: notification.subject, starred: notification.starred,
+  id: notification.id, email, mailboxId: notification.connectionId, threadId: notification.threadId, subject: notification.subject, starred: notification.starred,
   status: notification.status, category: notification.category, internalNote: notification.internalNote || "",
 });
 // The sanitized document is what the reader shows, so the second copy of the HTML is not sent to the browser.
 const readerContent = (content: GmailConversationContent) => ({ ...content, messages: content.messages.map(message => ({ ...message, bodyHtml: "" })) });
 
 async function savedConversation(userId: string, id: string) {
-  const [notification, connection] = await Promise.all([
-    prisma.gmailNotification.findFirst({ where: { id: z.string().uuid().parse(id), userId } }),
-    prisma.gmailConnection.findUniqueOrThrow({ where: { userId }, select: { email: true, connectedAt: true } }),
-  ]);
-  if (!notification) throw new Error("Email not found.");
-  const cache = await prisma.gmailConversationCache.findUnique({ where: { userId_threadId: { userId, threadId: notification.threadId } } });
+  const found = await prisma.gmailNotification.findFirst({ where: { id: z.string().uuid().parse(id), userId }, include: { connection: { select: { email: true, connectedAt: true } } } });
+  if (!found) throw new Error("Email not found.");
+  const { connection, ...notification } = found;
+  const cache = await prisma.gmailConversationCache.findUnique({ where: { connectionId_threadId: { connectionId: notification.connectionId, threadId: notification.threadId } } });
   const valid = cache && cache.fetchedAt >= connection.connectedAt ? cache : null;
   return { notification, connection, saved: valid ? valid.content as unknown as GmailConversationContent : undefined, savedAt: valid?.fetchedAt.getTime() ?? 0 };
 }
@@ -131,16 +132,16 @@ export async function getGmailConversationAction(id: string, beforeMessageId?: s
   const fresh = saved && !beforeMessageId && !forceRefresh && Date.now() - savedAt < 120_000;
   let content = saved!;
   if (!fresh) {
-    const load = async () => getGmailConversationContent((await gmailAccess(user.id)).accessToken, notification, beforeMessageId, saved);
+    const load = async () => getGmailConversationContent((await gmailAccess(user.id, notification.connectionId)).accessToken, notification, beforeMessageId, saved);
     // A reused access token can be revoked early; one retry asks Google for a new one.
     content = await load().catch(error => { if (error instanceof GmailApiError && error.status === 401) return load(); throw error; });
-    if (!await prisma.gmailConnection.count({ where: { userId: user.id, connectedAt: connection.connectedAt } })) throw new Error("Mailbox changed. Reload the inbox.");
+    if (!await prisma.gmailConnection.count({ where: { id: notification.connectionId, connectedAt: connection.connectedAt } })) throw new Error("Mailbox changed. Reload the inbox.");
   }
   const original = content.messages.find(message => message.messageId === notification.messageId);
   await Promise.all([
     !fresh && !beforeMessageId && !content.warning && JSON.stringify(content).length < 2_000_000 ? prisma.$transaction(async tx => {
-      if (!await tx.gmailConnection.count({ where: { userId: user.id, connectedAt: connection.connectedAt } })) return;
-      await tx.gmailConversationCache.upsert({ where: { userId_threadId: { userId: user.id, threadId: notification.threadId } }, create: { userId: user.id, threadId: notification.threadId, content: content as Prisma.InputJsonValue }, update: { content: content as Prisma.InputJsonValue, fetchedAt: new Date() } });
+      if (!await tx.gmailConnection.count({ where: { id: notification.connectionId, connectedAt: connection.connectedAt } })) return;
+      await tx.gmailConversationCache.upsert({ where: { connectionId_threadId: { connectionId: notification.connectionId, threadId: notification.threadId } }, create: { userId: user.id, connectionId: notification.connectionId, threadId: notification.threadId, content: content as Prisma.InputJsonValue }, update: { content: content as Prisma.InputJsonValue, fetchedAt: new Date() } });
     }) : null,
     fresh && notification.readAt ? null : prisma.gmailNotification.updateMany({ where: { id, userId: user.id }, data: { readAt: notification.readAt || new Date(), ...(original && !content.warning ? {
       bodyText: original.bodyText, snippet: original.snippet, hasAttachments: original.hasAttachments, contentIndexedAt: new Date(),
@@ -172,9 +173,9 @@ export async function updateGmailMessagesAction(ids: string[], input: GmailBulkP
 export async function getGmailReplyDefaultsAction(id: string, messageId: string, mode: "REPLY" | "REPLY_ALL" | "FORWARD") {
   const { user } = await requireAuth();
   z.enum(["REPLY", "REPLY_ALL", "FORWARD"]).parse(mode);
-  const notification = await prisma.gmailNotification.findFirst({ where: { id: z.string().uuid().parse(id), userId: user.id }, select: { threadId: true } });
+  const notification = await prisma.gmailNotification.findFirst({ where: { id: z.string().uuid().parse(id), userId: user.id }, select: { threadId: true, connectionId: true } });
   if (!notification) throw new Error("Email not found.");
-  const access = await gmailAccess(user.id);
+  const access = await gmailAccess(user.id, notification.connectionId);
   const headers = await getThreadHeaders(access.accessToken, z.string().regex(/^[a-zA-Z0-9_-]{1,200}$/).parse(messageId), notification.threadId);
   return replyDefaults(headers, mode, access.email);
 }

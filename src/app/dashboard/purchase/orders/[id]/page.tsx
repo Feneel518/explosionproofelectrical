@@ -1,4 +1,5 @@
 import { requirePagePermission as requirePermission } from "@/lib/check/permissions";
+import { hasPermission } from "@/lib/check/permissionPolicy";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Edit, Printer } from "lucide-react";
@@ -9,6 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatFinancialDocumentNumber } from "@/lib/helpers/globalHelpers/financialYear";
 import { prisma } from "@/lib/prisma/db";
+import { getFinalizedReceiptQuantities, getPurchaseReceiptProgress } from "@/lib/purchase/receipt-progress";
 
 const money = (value: unknown) =>
   new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" }).format(Number(value));
@@ -18,7 +20,7 @@ export default async function PurchaseOrderDetailPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  await requirePermission("purchase.read");
+  const { user } = await requirePermission("purchase.read");
   const { id } = await params;
   const order = await prisma.purchaseOrder.findUnique({
     where: { id },
@@ -31,6 +33,12 @@ export default async function PurchaseOrderDetailPage({
   if (!order) notFound();
 
   const poNumber = formatFinancialDocumentNumber(order.poFy, order.poNo);
+  const canManageOrder = hasPermission(user, "purchase.write");
+  const canReadGrn = hasPermission(user, "inventory.read");
+  const canWriteGrn = hasPermission(user, "inventory.write");
+  const progress = getPurchaseReceiptProgress(order.items, await getFinalizedReceiptQuantities(prisma, id));
+  const hasDraftGrn = order.goodsReceiptNotes.some((grn) => grn.status === "DRAFT");
+  const canReceive = canWriteGrn && (hasDraftGrn || progress.some((item) => item.difference > 0));
 
   return (
     <div className="space-y-6">
@@ -48,7 +56,7 @@ export default async function PurchaseOrderDetailPage({
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {order.status === "DRAFT" && (
+          {order.status === "DRAFT" && canManageOrder && (
             <Button asChild>
               <Link href={`/dashboard/purchase/orders/${id}/edit`}><Edit className="mr-2 h-4 w-4" />Edit draft</Link>
             </Button>
@@ -58,7 +66,7 @@ export default async function PurchaseOrderDetailPage({
               <Printer className="mr-2 h-4 w-4" />Print / Save PDF
             </Link>
           </Button>
-          <PurchaseOrderActions id={id} status={order.status} supplierEmail={order.supplierEmail} />
+          <PurchaseOrderActions id={id} status={order.status} supplierEmail={order.supplierEmail} canManageOrder={canManageOrder} canReceive={canReceive} hasDraftGrn={hasDraftGrn} />
         </div>
       </div>
 
@@ -126,6 +134,37 @@ export default async function PurchaseOrderDetailPage({
         </CardContent>
       </Card>
 
+      {order.status !== "DRAFT" && progress.length > 0 && (
+        <Card>
+          <CardHeader><CardTitle>Receipt progress</CardTitle></CardHeader>
+          <CardContent>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Material</TableHead>
+                  <TableHead className="text-right">Ordered</TableHead>
+                  <TableHead className="text-right">Received</TableHead>
+                  <TableHead className="text-right">Weight or quantity difference</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {progress.map((item) => (
+                  <TableRow key={item.materialId}>
+                    <TableCell>{item.title}</TableCell>
+                    <TableCell className="text-right">{item.ordered} {item.unit}</TableCell>
+                    <TableCell className="text-right">{item.received} {item.unit}</TableCell>
+                    <TableCell className="text-right">
+                      {item.difference > 0 ? `${item.difference} ${item.unit} outstanding` :
+                        item.difference < 0 ? `${Math.abs(item.difference)} ${item.unit} excess` : "Received in full"}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+      )}
+
       <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
         <Card>
           <CardHeader><CardTitle>Delivery & terms</CardTitle></CardHeader>
@@ -136,11 +175,12 @@ export default async function PurchaseOrderDetailPage({
             {order.goodsReceiptNotes.length > 0 && (
               <div>
                 <div className="text-muted-foreground">Goods receipts</div>
-                {order.goodsReceiptNotes.map((grn) => (
-                  <Link key={grn.id} className="mr-3 text-primary hover:underline" href={`/dashboard/purchase/grn/${grn.id}`}>
-                    {formatFinancialDocumentNumber(grn.grnFy, grn.grnNo)} ({grn.status})
-                  </Link>
-                ))}
+                {order.goodsReceiptNotes.map((grn) => {
+                  const label = `${formatFinancialDocumentNumber(grn.grnFy, grn.grnNo)} (${grn.status})`;
+                  return canReadGrn ? (
+                    <Link key={grn.id} className="mr-3 text-primary hover:underline" href={`/dashboard/purchase/grn/${grn.id}`}>{label}</Link>
+                  ) : <span key={grn.id} className="mr-3">{label}</span>;
+                })}
               </div>
             )}
           </CardContent>

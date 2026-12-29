@@ -55,6 +55,12 @@ const addressPattern = /[\w.!#$%&'*+/=?^`{|}~-]+@[\w-]+(?:\.[\w-]+)+/g;
 export const addressesIn = (value: string) => [...new Set((value.match(addressPattern) || []).map(address => address.toLowerCase()))];
 export const validAddress = (value: string) => /^[\w.!#$%&'*+/=?^`{|}~-]+@[\w-]+(?:\.[\w-]+)+$/.test(value);
 
+/** Short name for a mailbox: "info" for info@company.com, or the full address when two would look the same. */
+export function mailboxName(email: string, all: { email: string }[]) {
+  const name = email.split("@")[0];
+  return all.filter(mailbox => mailbox.email.split("@")[0].toLowerCase() === name.toLowerCase()).length > 1 ? email : name;
+}
+
 /** Names for a To/Cc header, with the mailbox shown as "me". */
 export function recipientSummary(value: string, mailbox: string) {
   const parts = value.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map(part => part.trim()).filter(Boolean);

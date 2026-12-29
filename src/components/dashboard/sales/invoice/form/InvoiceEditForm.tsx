@@ -1,6 +1,6 @@
 "use client";
 import { calculateInvoiceAmounts } from "@/lib/invoices/amounts";
-import type { GST } from "@prisma/client";
+import type { GST, InvoiceFirm } from "@prisma/client";
 ﻿
 
 import * as React from "react";
@@ -68,7 +68,13 @@ import { attachSalesOrderToInvoiceDraftAction } from "@/lib/actions/dashboard/sa
 import { detachSalesOrderFromInvoiceDraftAction } from "@/lib/actions/dashboard/sales/invoice/detachSalesOrderFromInvoiceDraftAction";
 import { useRouter } from "nextjs-toploader/app";
 import { MediaItem } from "@/lib/actions/dashboard/sales/invoice/getInvoiceEditDataAction";
-import { formatFinancialDocumentNumber } from "@/lib/helpers/globalHelpers/financialYear";
+import { getInvoiceNumberForFirmAction } from "@/lib/actions/dashboard/sales/invoice/getInvoiceNumberForFirmAction";
+import {
+  formatInvoiceNumber,
+  INVOICE_FIRM_LABELS,
+  INVOICE_FIRMS,
+  parseInvoiceFirm,
+} from "@/lib/invoices/firm";
 import { getCustomerForSelectById } from "@/lib/actions/dashboard/global/getCustomerForSelectById";
 import type { ProductVariantSearchItem } from "@/lib/types/ProductVariantSeachItem";
 import ProductSerialSelector from "./ProductSerialSelector";
@@ -93,6 +99,7 @@ type PendingItem = {
 
 type InvoiceEditData = {
   id: string;
+  firm: InvoiceFirm;
   invoiceNo: number;
   draftVersion: number;
   gstMode: GST;
@@ -130,6 +137,7 @@ type InvoiceEditData = {
       citySnapshot?: string | null;
       stateSnapshot?: string | null;
       gstinSnapshot?: string | null;
+      firm?: InvoiceFirm;
       invoiceNo?: number | null;
       invoiceDate?: string | null;
       dispatchDate?: string | null;
@@ -244,6 +252,7 @@ const formSchema = z
       discountType: z.enum(["PERCENTAGE", "AMOUNT"]).default("AMOUNT"),
       discountValue: z.coerce.number().min(0).default(0),
       customerId: z.string().nullable().optional(),
+      firm: z.enum(INVOICE_FIRMS),
       invoiceNo: z.coerce.number().int().min(1, "Invoice number is required"),
       invoiceDate: z.date("Invoice date is required"),
       dispatchDate: z.date().nullable().optional(),
@@ -517,6 +526,7 @@ function buildDefaultValues(invoice: InvoiceEditData): FormValues {
       discountType: draftHeader.discountType ?? "AMOUNT",
       discountValue: draftHeader.discountValue ?? 0,
       customerId: draftHeader.customerId ?? invoice.customerId ?? null,
+      firm: draftHeader.firm ?? invoice.firm,
       invoiceNo: Number(draftHeader.invoiceNo ?? invoice.invoiceNo ?? 1),
       invoiceDate:
         toDate(draftHeader.invoiceDate) ??
@@ -841,6 +851,7 @@ export default function InvoiceEditForm({ invoice }: InvoiceEditFormProps) {
   const router = useRouter();
   const [isSaving, setIsSaving] = React.useState(false);
   const [isFinalizing, setIsFinalizing] = React.useState(false);
+  const [isChangingFirm, setIsChangingFirm] = React.useState(false);
   const [isSwitchingToOrder, setIsSwitchingToOrder] = React.useState(false);
   const [isSwitchingToOffline, setIsSwitchingToOffline] = React.useState(false);
   const [isApplyingCustomerDefaults, setIsApplyingCustomerDefaults] =
@@ -885,6 +896,7 @@ export default function InvoiceEditForm({ invoice }: InvoiceEditFormProps) {
       discountType: draftHeader.discountType ?? "AMOUNT",
       discountValue: draftHeader.discountValue ?? 0,
       customerId: draftHeader.customerId ?? invoice.customerId ?? null,
+      firm: draftHeader.firm ?? invoice.firm,
       invoiceNo: Number(draftHeader.invoiceNo ?? invoice.invoiceNo ?? 1),
       invoiceDate:
         toDate(draftHeader.invoiceDate) ??
@@ -1558,6 +1570,26 @@ export default function InvoiceEditForm({ invoice }: InvoiceEditFormProps) {
     (pkg.items ?? []).some((item) => Number(item.qty || 0) > 0),
   ).length;
 
+  async function changeFirm(firm: InvoiceFirm) {
+    try {
+      setIsChangingFirm(true);
+      const res = await getInvoiceNumberForFirmAction(invoice.id, firm);
+      if (!res.ok) {
+        toast.error(res.message);
+        return;
+      }
+      form.setValue("header.firm", firm, { shouldDirty: true });
+      form.setValue("header.invoiceNo", res.invoiceNo, {
+        shouldDirty: true,
+        shouldValidate: true,
+      });
+    } catch {
+      toast.error("Could not change the firm. Please try again.");
+    } finally {
+      setIsChangingFirm(false);
+    }
+  }
+
   async function handleSaveDraft(values: FormValues) {
     try {
       setIsSaving(true);
@@ -1695,14 +1727,14 @@ export default function InvoiceEditForm({ invoice }: InvoiceEditFormProps) {
               type="button"
               variant="secondary"
               onClick={form.handleSubmit(handleSaveDraft)}
-              disabled={isSaving || isFinalizing}>
+              disabled={isSaving || isFinalizing || isChangingFirm}>
               {isSaving ? "Saving..." : "Save Draft"}
             </Button>
 
             <Button
               type="button"
               onClick={form.handleSubmit(onFinalize)}
-              disabled={isSaving || isFinalizing}>
+              disabled={isSaving || isFinalizing || isChangingFirm}>
               {isFinalizing ? "Finalizing..." : "Finalize"}
             </Button>
           </div>
@@ -1807,6 +1839,36 @@ export default function InvoiceEditForm({ invoice }: InvoiceEditFormProps) {
                       </p>
                     ) : null}
                   </div>
+
+                  <FormField
+                    control={form.control}
+                    name="header.firm"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Firm</FormLabel>
+                        <Select
+                          value={field.value}
+                          disabled={isChangingFirm}
+                          onValueChange={(value) =>
+                            void changeFirm(parseInvoiceFirm(value))
+                          }>
+                          <FormControl>
+                            <SelectTrigger className="w-full">
+                              <SelectValue />
+                            </SelectTrigger>
+                          </FormControl>
+                          <SelectContent>
+                            {INVOICE_FIRMS.map((firm) => (
+                              <SelectItem key={firm} value={firm}>
+                                {INVOICE_FIRM_LABELS[firm]}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
 
                   <FormField
                     control={form.control}
@@ -3040,10 +3102,11 @@ export default function InvoiceEditForm({ invoice }: InvoiceEditFormProps) {
                   <span>Manual Invoice No</span>
                   <span>
                     {form.watch("header.invoiceNo")
-                      ? formatFinancialDocumentNumber(
-                          invoice.invoiceFy,
-                          form.watch("header.invoiceNo"),
-                        )
+                      ? formatInvoiceNumber({
+                          firm: form.watch("header.firm"),
+                          invoiceFy: invoice.invoiceFy,
+                          invoiceNo: form.watch("header.invoiceNo"),
+                        })
                       : "-"}
                   </span>
                 </div>
@@ -3082,7 +3145,7 @@ export default function InvoiceEditForm({ invoice }: InvoiceEditFormProps) {
                 <Button
                   type="button"
                   onClick={form.handleSubmit(onFinalize)}
-                  disabled={isSaving || isFinalizing}>
+                  disabled={isSaving || isFinalizing || isChangingFirm}>
                   {isFinalizing ? "Finalizing..." : "Finalize Invoice"}
                 </Button>
               </CardFooter>

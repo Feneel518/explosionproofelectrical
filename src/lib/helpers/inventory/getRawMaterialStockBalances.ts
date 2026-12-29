@@ -1,0 +1,18 @@
+import { prisma } from "@/lib/prisma/db";
+
+export async function getRawMaterialStockBalances(rawMaterialIds: string[]) {
+  const ids = Array.from(new Set((rawMaterialIds ?? [])
+    .map((id) => typeof id === "string" ? id.trim() : "")
+    .filter(Boolean)));
+
+  if (!ids.length) return [];
+
+  const balances = await prisma.stockBalance.findMany({
+    where: { rawMaterialId: { in: ids } },
+    select: { rawMaterialId: true, qtyOnHand: true },
+  });
+
+  return balances.flatMap((row) => row.rawMaterialId
+    ? [{ rawMaterialId: row.rawMaterialId, qtyOnHand: Number(row.qtyOnHand) }]
+    : []);
+}

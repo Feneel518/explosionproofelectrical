@@ -11,6 +11,8 @@ export const quotationEmailSchema = z.object({
   recipient: z.email().max(254),
   subject: z.string().trim().min(1).max(998).refine((value) => !/[\r\n\x00-\x1f]/.test(value)),
   message: z.string().trim().min(1).max(10_000),
+  /** The mailbox a new email is sent from. A reply always uses the original email's mailbox. */
+  mailboxId: z.string().uuid().nullable().optional(),
   replyNotificationId: z.string().uuid().nullable().optional(),
   followupAt: z.iso.datetime().nullable().optional().refine((value) => !value || new Date(value).getTime() > Date.now(), "Choose a future follow-up date."),
 });

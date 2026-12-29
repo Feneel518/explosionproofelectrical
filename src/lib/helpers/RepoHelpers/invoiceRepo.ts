@@ -1,4 +1,5 @@
 import { InvoiceQP } from "@/lib/searchParams/dashboard/sales/invoice/InvoiceSearchParams";
+import { parseInvoiceFirm } from "@/lib/invoices/firm";
 import { Prisma } from "@prisma/client";
 
 export function buildInvoiceWhere(sp: InvoiceQP): Prisma.InvoiceWhereInput {
@@ -26,6 +27,10 @@ export function buildInvoiceWhere(sp: InvoiceQP): Prisma.InvoiceWhereInput {
 
   if (sp.status !== "ALL") {
     and.push({ status: sp.status as any });
+  }
+
+  if (sp.firm !== "ALL") {
+    and.push({ firm: parseInvoiceFirm(sp.firm) });
   }
 
   if (sp.customerId) {
@@ -72,7 +77,7 @@ export function buildInvoicesOrderBy(sp: InvoiceQP): InvoiceOrderBy {
       return { invoiceDate: dir };
 
     case "invoiceNo":
-      return [{ invoiceFy: dir }, { invoiceNo: dir }];
+      return [{ invoiceFy: dir }, { firm: dir }, { invoiceNo: dir }];
 
     case "grandTotal":
       return { grandTotal: dir };

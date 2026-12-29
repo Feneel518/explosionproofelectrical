@@ -27,8 +27,8 @@ async function mailImages(accessToken: string, message: GmailMessage): Promise<M
 
 async function readMail(userId: string, kind: DraftKind, message: GmailNotification, automatic: boolean, deadline: number): Promise<{ reading: Reading | null; problem: string | null }> {
   // A reminder rarely carries the files again, so earlier emails in the conversation are read too.
-  const earlier = await prisma.gmailNotification.findMany({ where: { userId, threadId: message.threadId, id: { not: message.id }, hasAttachments: true, receivedAt: { lt: message.receivedAt } }, orderBy: { receivedAt: "desc" }, take: 2 });
-  const { accessToken } = await gmailAccess(userId);
+  const earlier = await prisma.gmailNotification.findMany({ where: { connectionId: message.connectionId, threadId: message.threadId, id: { not: message.id }, hasAttachments: true, receivedAt: { lt: message.receivedAt } }, orderBy: { receivedAt: "desc" }, take: 2 });
+  const { accessToken } = await gmailAccess(userId, message.connectionId);
   let problem: string | null = null;
   let current: GmailMessage | null = null;
 
@@ -64,8 +64,9 @@ const orderFile = /\bp\.?o\b|purchase|order|rfq|enquir|inquir|\d{6,}/i;
 export async function prepareGmailDraft(userId: string, notificationId: string, kind: DraftKind, { automatic = false, deadline = Date.now() + 150_000 } = {}) {
   const message = await prisma.gmailNotification.findFirst({ where: { id: notificationId, userId } });
   if (!message) throw new Error("Email not found.");
-  const key = { userId_threadId_kind: { userId, threadId: message.threadId, kind } };
-  const row = await prisma.gmailDraftPreparation.upsert({ where: key, create: { userId, threadId: message.threadId, kind, notificationId }, update: {} });
+  const { connectionId } = message;
+  const key = { connectionId_threadId_kind: { connectionId, threadId: message.threadId, kind } };
+  const row = await prisma.gmailDraftPreparation.upsert({ where: key, create: { userId, connectionId, threadId: message.threadId, kind, notificationId }, update: {} });
   const now = new Date(), leaseUntil = new Date(now.getTime() + LEASE);
   const claimed = await prisma.gmailDraftPreparation.updateMany({ where: { id: row.id, OR: [{ leaseUntil: null }, { leaseUntil: { lt: now } }] },
     data: { status: "PROCESSING", leaseUntil, notificationId, error: null, attempts: row.notificationId === notificationId ? { increment: 1 } : 1 } });
@@ -99,18 +100,18 @@ export function repeatsRequest(message: Pick<GmailNotification, "subject" | "bod
 }
 
 /** Prepares new enquiries and orders in the background, only for mailboxes whose owner turned this on. */
-export async function prepareRecentDrafts(userId: string, { limit, startBefore }: { limit: number; startBefore: number }) {
-  const connection = await prisma.gmailConnection.findUnique({ where: { userId }, select: { autoPrepareDrafts: true } });
+export async function prepareRecentDrafts(connectionId: string, { limit, startBefore }: { limit: number; startBefore: number }) {
+  const connection = await prisma.gmailConnection.findUnique({ where: { id: connectionId }, select: { userId: true, autoPrepareDrafts: true } });
   if (!connection?.autoPrepareDrafts) return 0;
   const since = new Date(Date.now() - recentDays * 86_400_000);
-  const today = await prisma.gmailDraftPreparation.count({ where: { userId, updatedAt: { gte: new Date(Date.now() - 86_400_000) }, attempts: { gt: 0 } } });
+  const today = await prisma.gmailDraftPreparation.count({ where: { connectionId, updatedAt: { gte: new Date(Date.now() - 86_400_000) }, attempts: { gt: 0 } } });
   if (today >= 100) return 0;
-  const messages = await prisma.gmailNotification.findMany({ where: { userId, receivedAt: { gte: since }, status: { not: "DONE" }, category: { in: ["ENQUIRY", "PURCHASE_ORDER"] }, contentIndexedAt: { not: null } }, orderBy: { receivedAt: "desc" }, take: 80,
+  const messages = await prisma.gmailNotification.findMany({ where: { connectionId, receivedAt: { gte: since }, status: { not: "DONE" }, category: { in: ["ENQUIRY", "PURCHASE_ORDER"] }, contentIndexedAt: { not: null } }, orderBy: { receivedAt: "desc" }, take: 80,
     select: { id: true, threadId: true, category: true, subject: true, bodyText: true, snippet: true } });
   const threads = [...new Set(messages.map(message => message.threadId))];
   const [links, existing] = await Promise.all([
-    prisma.gmailThreadLink.findMany({ where: { userId, threadId: { in: threads }, OR: [{ quotation: { deletedAt: null } }, { salesOrder: { deletedAt: null } }] }, select: { threadId: true, salesOrderId: true } }),
-    prisma.gmailDraftPreparation.findMany({ where: { userId, threadId: { in: threads } }, select: { threadId: true, kind: true, notificationId: true, status: true, attempts: true, updatedAt: true } }),
+    prisma.gmailThreadLink.findMany({ where: { connectionId, threadId: { in: threads }, OR: [{ quotation: { deletedAt: null } }, { salesOrder: { deletedAt: null } }] }, select: { threadId: true, salesOrderId: true } }),
+    prisma.gmailDraftPreparation.findMany({ where: { connectionId, threadId: { in: threads } }, select: { threadId: true, kind: true, notificationId: true, status: true, attempts: true, updatedAt: true } }),
   ]);
   const done = new Set<string>();
   let started = 0;
@@ -127,7 +128,7 @@ export async function prepareRecentDrafts(userId: string, { limit, startBefore }
       if (!retry) continue;
     } else if (row && (row.status === "DISMISSED" || (row.status === "READY" && repeatsRequest(message)))) continue;
     started++;
-    await prepareGmailDraft(userId, message.id, kind, { automatic: true, deadline: startBefore + 60_000 });
+    await prepareGmailDraft(connection.userId, message.id, kind, { automatic: true, deadline: startBefore + 60_000 });
   }
   return started;
 }

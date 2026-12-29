@@ -64,6 +64,8 @@ interface SalesOrderHeaderTabProps {
   totalInvoicedQty: number;
   totalPendingQty: number;
   subtotal: number;
+  discountTotal: number;
+  total: number;
 }
 
 const SalesOrderHeaderTab: FC<SalesOrderHeaderTabProps> = ({
@@ -84,6 +86,8 @@ const SalesOrderHeaderTab: FC<SalesOrderHeaderTabProps> = ({
   totalInvoicedQty,
   totalPendingQty,
   subtotal,
+  discountTotal,
+  total,
 }) => {
   return (
     <>
@@ -466,7 +470,7 @@ const SalesOrderHeaderTab: FC<SalesOrderHeaderTabProps> = ({
                     <Input
                       {...field}
                       value={field.value ?? ""}
-                      placeholder="e.g. 5% / 1000"
+                      placeholder="e.g. 5% or ₹1000"
                     />
                   </FormControl>
                   <FormMessage />
@@ -562,6 +566,14 @@ const SalesOrderHeaderTab: FC<SalesOrderHeaderTabProps> = ({
                   <div>
                     <div className="text-muted-foreground">Subtotal</div>
                     <div className="font-semibold">₹{subtotal.toFixed(2)}</div>
+                  </div>
+                  <div>
+                    <div className="text-muted-foreground">Discount</div>
+                    <div className="font-semibold">− ₹{discountTotal.toFixed(2)}</div>
+                  </div>
+                  <div>
+                    <div className="text-muted-foreground">Total</div>
+                    <div className="font-semibold">₹{total.toFixed(2)}</div>
                   </div>
                 </div>
               </CardContent>

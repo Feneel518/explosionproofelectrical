@@ -9,12 +9,6 @@ import { assertPayrollPeriodOpen } from "@/lib/contractors/periodLock";
 import { withSerializableRetry } from "@/lib/prisma/withSerializableRetry";
 import { prisma } from "@/lib/prisma/db";
 
-function toInt(value: unknown, fallback = 0) {
-  const n = Number(value);
-  if (!Number.isFinite(n)) return fallback;
-  return Math.trunc(n);
-}
-
 function toDecimal3(value: unknown, fallback = 0) {
   const n = Number(value);
   if (!Number.isFinite(n)) return fallback;
@@ -83,16 +77,19 @@ export async function postCastingJobReceiptAction({
       message: "Receipts can only be posted for in-progress casting jobs.",
     };
   }
+  if (!job.workerId && !(job.workerType === "JOB_WORK" && job.supplierId)) {
+    return { ok: false as const, message: "This job has no linked casting worker or job-work supplier." };
+  }
 
   const cleanItems = (items ?? [])
     .map((item) => ({
       castingJobItemId: item.castingJobItemId,
       outputCastingId: trimOrNull(item.outputCastingId),
-      receivedQty: Math.max(0, toInt(item.receivedQty, 0)),
+      receivedQty: Number(item.receivedQty ?? 0),
       receivedWeightKg: Math.max(0, toDecimal3(item.receivedWeightKg, 0)),
-      ratePerKg: Math.max(0, Number(Number(item.ratePerKg || 0).toFixed(2))),
+      ratePerKg: Number(item.ratePerKg ?? 0),
     }))
-    .filter((item) => item.receivedQty > 0 || item.receivedWeightKg > 0);
+    .filter((item) => item.receivedQty !== 0 || item.receivedWeightKg !== 0);
 
   if (!cleanItems.length) {
     return { ok: false as const, message: "Enter at least one receipt row." };
@@ -127,6 +124,9 @@ export async function postCastingJobReceiptAction({
     if (!jobItem) {
       return { ok: false as const, message: "Invalid casting receipt item." };
     }
+    if (!Number.isInteger(entry.receivedQty) || entry.receivedQty <= 0 || entry.receivedQty > 2_147_483_647 || entry.receivedWeightKg <= 0) {
+      return { ok: false as const, message: "Enter a whole number of accepted castings and their actual weight on each receipt line." };
+    }
 
     if (
       jobItem.outputCastingId &&
@@ -149,15 +149,14 @@ export async function postCastingJobReceiptAction({
         message: "Select an active output casting for every receipt row.",
       };
     }
-    if (!job.workerId || entry.ratePerKg <= 0) {
+    if (!Number.isFinite(entry.ratePerKg) || entry.ratePerKg < 0 || (job.workerId && entry.ratePerKg < 0.01)) {
       return {
         ok: false as const,
-        message: "Enter a rate per kg for every casting receipt row.",
+        message: job.workerId ? "Enter a positive rate per kg for every worker receipt row." : "Enter a valid nonnegative rate per kg.",
       };
     }
 
-    const nextQty = Number(jobItem.receivedQty || 0) + entry.receivedQty;
-    const nextWeight = Number(jobItem.receivedWeightKg || 0) + entry.receivedWeightKg;
+    const nextWeight = toDecimal3(Number(jobItem.receivedWeightKg || 0) + entry.receivedWeightKg);
 
     if (nextWeight > Number(jobItem.issuedWeightKg || 0)) {
       return {
@@ -166,10 +165,13 @@ export async function postCastingJobReceiptAction({
       };
     }
 
-    resolvedItems.push({ ...entry, outputCasting });
+    resolvedItems.push({ ...entry, ratePerKg: Number(entry.ratePerKg.toFixed(2)), outputCasting });
   }
 
   const receiptDate = toDateOrNull(receivedAt) ?? new Date();
+  if (job.issueDate && Math.floor(+receiptDate / 60_000) < Math.floor(+job.issueDate / 60_000)) {
+    return { ok: false as const, message: "The receipt date cannot be before the issue date." };
+  }
   const referenceNo = formatFinancialDocumentNumber(job.jobFy, job.jobNo);
 
   try {
@@ -180,7 +182,7 @@ export async function postCastingJobReceiptAction({
       if (!latestJob || !["IN_PROGRESS", "PARTIAL_RECEIVED"].includes(latestJob.status)) throw new Error("This casting job is no longer open for receipts.");
       const jobItemsById = new Map(latestJob.items.map(item => [item.id, item]));
       if (new Set(resolvedItems.map(item => item.castingJobItemId)).size !== resolvedItems.length) throw new Error("A casting job item may only appear once per receipt.");
-      await assertPayrollPeriodOpen(tx, job.workerId!, receiptDate);
+      if (latestJob.workerId) await assertPayrollPeriodOpen(tx, latestJob.workerId, receiptDate);
       const latestReceipt = await tx.castingJobReceipt.findFirst({
         where: { castingJobId: job.id },
         orderBy: { receiptNo: "desc" },
@@ -202,7 +204,10 @@ export async function postCastingJobReceiptAction({
 
       for (let index = 0; index < resolvedItems.length; index += 1) {
         const entry = resolvedItems[index];
-        const jobItem = jobItemsById.get(entry.castingJobItemId)!;
+        const jobItem = jobItemsById.get(entry.castingJobItemId);
+        if (!jobItem || (jobItem.outputCastingId && jobItem.outputCastingId !== entry.outputCasting.id)) {
+          throw new Error("The casting was changed by another receipt. Reload the job.");
+        }
 
         const nextQty = Number(jobItem.receivedQty || 0) + entry.receivedQty;
         const nextWeight = Number(
@@ -212,7 +217,7 @@ export async function postCastingJobReceiptAction({
           Math.max(Number(jobItem.issuedWeightKg || 0) - nextWeight, 0).toFixed(3),
         );
 
-        if (!jobItem || nextWeight > Number(jobItem.issuedWeightKg)) throw new Error("Received weight exceeds the remaining issued weight. Reload the job.");
+        if (nextWeight > Number(jobItem.issuedWeightKg)) throw new Error("Received weight exceeds the remaining issued weight. Reload the job.");
 
         await tx.castingJobReceiptItem.create({
           data: {
@@ -221,25 +226,23 @@ export async function postCastingJobReceiptAction({
             receivedQty: entry.receivedQty,
             receivedWeightKg: entry.receivedWeightKg,
             ratePerKg: entry.ratePerKg,
-            laborAmount: Number((entry.receivedWeightKg * entry.ratePerKg).toFixed(2)),
+            laborAmount: latestJob.workerId ? Number((entry.receivedWeightKg * entry.ratePerKg).toFixed(2)) : 0,
             sortOrder: index,
           },
         });
 
-        await tx.castingWorkerRate.upsert({
-          where: {
-            workerId_castingMasterId: {
-              workerId: job.workerId!,
-              castingMasterId: entry.outputCasting.id,
+        if (latestJob.workerId) {
+          await tx.castingWorkerRate.upsert({
+            where: {
+              workerId_castingMasterId: {
+                workerId: latestJob.workerId,
+                castingMasterId: entry.outputCasting.id,
+              },
             },
-          },
-          create: {
-            workerId: job.workerId!,
-            castingMasterId: entry.outputCasting.id,
-            ratePerKg: entry.ratePerKg,
-          },
-          update: { ratePerKg: entry.ratePerKg },
-        });
+            create: { workerId: latestJob.workerId, castingMasterId: entry.outputCasting.id, ratePerKg: entry.ratePerKg },
+            update: { ratePerKg: entry.ratePerKg },
+          });
+        }
 
         await tx.castingJobItem.update({
           where: { id: jobItem.id },

@@ -21,15 +21,14 @@ export async function GET(request: NextRequest) {
     if (!tokens.refresh_token || !GMAIL_SCOPE.split(" ").every((scope) => tokens.scope?.split(" ").includes(scope))) throw new Error("Gmail read and send access was not granted");
     const profile = await gmailGet<{ emailAddress: string }>(tokens.access_token, "profile");
     await prisma.$transaction(async (tx) => {
-      const existing = await tx.gmailConnection.findUnique({ where: { userId: user.id } });
-      if (existing?.email.toLowerCase() === profile.emailAddress.toLowerCase()) {
-        await tx.gmailConnection.update({ where: { userId: user.id }, data: {
-          encryptedRefreshToken: encryptGmailSecret(tokens.refresh_token!), grantedScopes: tokens.scope!, connectedAt: new Date(), syncLeaseUntil: null,
+      // Reconnecting a mailbox renews its access. Any other address is added beside the mailboxes already connected.
+      const existing = await tx.gmailConnection.findFirst({ where: { userId: user.id, email: { equals: profile.emailAddress, mode: "insensitive" } }, select: { id: true } });
+      if (existing) {
+        await tx.gmailConnection.update({ where: { id: existing.id }, data: {
+          encryptedRefreshToken: encryptGmailSecret(tokens.refresh_token!), grantedScopes: tokens.scope!, connectedAt: new Date(), syncLeaseUntil: null, lastSyncAttemptAt: null, lastSyncError: null,
         } });
         return;
       }
-      // Switching mailboxes clears the previous mailbox's private alerts atomically.
-      await tx.gmailConnection.deleteMany({ where: { userId: user.id } });
       await tx.gmailConnection.create({ data: {
         userId: user.id, email: profile.emailAddress,
         encryptedRefreshToken: encryptGmailSecret(tokens.refresh_token!), grantedScopes: tokens.scope!, searchQuery: DEFAULT_GMAIL_QUERY,

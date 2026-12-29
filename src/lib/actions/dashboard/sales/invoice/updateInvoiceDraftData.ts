@@ -3,7 +3,8 @@
 import { normalizeInvoiceDraft } from "@/lib/invoices/draft";
 import { requirePermission } from "@/lib/check/permissions";
 import { prisma } from "@/lib/prisma/db";
-import { ProductMediaKind } from "@prisma/client";
+import { formatInvoiceNumber } from "@/lib/invoices/firm";
+import { InvoiceFirm, ProductMediaKind } from "@prisma/client";
 import { INVOICE_TRANSACTION_OPTIONS } from "./transactionOptions";
 
 type DraftMedia = {
@@ -62,6 +63,7 @@ type DraftHeader = {
   citySnapshot?: string | null;
   stateSnapshot?: string | null;
   gstinSnapshot?: string | null;
+  firm?: InvoiceFirm;
   invoiceNo: number;
   invoiceDate: string;
   dispatchDate?: string | null;
@@ -121,6 +123,7 @@ export async function updateInvoiceDraftAction(
         where: { id: invoiceId },
         select: {
           id: true,
+          firm: true,
           invoiceFy: true,
           status: true,
           customerId: true,
@@ -142,8 +145,10 @@ export async function updateInvoiceDraftAction(
       }
 
       const normalized = normalizeInvoiceDraft(payload, invoice.salesOrder?.gst ?? invoice.gstMode);
+      const firm = payload.header.firm ?? invoice.firm;
       const duplicate = await tx.invoice.findFirst({
         where: {
+          firm,
           invoiceFy: invoice.invoiceFy,
           invoiceNo: payload.header.invoiceNo,
           NOT: { id: invoiceId },
@@ -154,7 +159,7 @@ export async function updateInvoiceDraftAction(
       if (duplicate) {
         return {
           ok: false as const,
-          message: `Invoice number ${payload.header.invoiceNo} already exists in ${invoice.invoiceFy}`,
+          message: `Invoice number ${formatInvoiceNumber({ firm, invoiceFy: invoice.invoiceFy, invoiceNo: payload.header.invoiceNo })} already exists`,
         };
       }
 
@@ -165,6 +170,7 @@ export async function updateInvoiceDraftAction(
               normalizeIdOrNull(payload.header.customerId) ??
               invoice.customerId ??
               null,
+            firm,
             invoiceNo: payload.header.invoiceNo,
             invoiceDate: new Date(payload.header.invoiceDate),
             dispatchDate: payload.header.dispatchDate

@@ -18,8 +18,12 @@ export function needsWhere(kind: "QUOTATION" | "ORDER", links: ThreadLinks): Pri
   return { category: kind === "QUOTATION" ? "ENQUIRY" : "PURCHASE_ORDER", status: { not: "DONE" }, receivedAt: { gte: new Date(Date.now() - 30 * 86_400_000) }, threadId: { notIn: [...(kind === "QUOTATION" ? links.all : links.orders), ...links.hidden[kind]] } };
 }
 
+/** What still needs a quotation or an order, for each of the user's mailboxes. */
 export async function countNeeds(userId: string) {
   const links = await linkedThreadIds(userId);
-  const [quotation, order] = await Promise.all((["QUOTATION", "ORDER"] as const).map(kind => prisma.gmailNotification.count({ where: { userId, ...needsWhere(kind, links) } })));
+  const [quotation, order] = await Promise.all((["QUOTATION", "ORDER"] as const).map(async kind => {
+    const rows = await prisma.gmailNotification.groupBy({ by: ["connectionId"], where: { userId, ...needsWhere(kind, links) }, _count: { _all: true } });
+    return new Map(rows.map(row => [row.connectionId, row._count._all]));
+  }));
   return { quotation, order };
 }

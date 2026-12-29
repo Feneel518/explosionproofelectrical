@@ -2,8 +2,11 @@
 
 import { requirePermission } from "@/lib/check/permissions";
 import { prisma } from "@/lib/prisma/db";
+import { getOrderInvoiceDiscount } from "@/lib/invoices/orderDiscount";
 import { getFinancialYearLabelFromStartYear } from "@/lib/helpers/globalHelpers/financialYear";
 import { InvoiceDraftData } from "@/lib/types/Invoicetable";
+import { getNextInvoiceNo } from "@/lib/invoices/nextInvoiceNo";
+import type { InvoiceFirm } from "@prisma/client";
 import { INVOICE_TRANSACTION_OPTIONS } from "./transactionOptions";
 import { resolveSalesOrderCustomerSnapshot } from "./resolveSalesOrderCustomerSnapshot";
 
@@ -13,7 +16,10 @@ function getFinancialYearStartYear(date = new Date()) {
   return month >= 4 ? year : year - 1;
 }
 
-export const createDraftInvoiceAction = async (salesOrderId: string) => {
+export const createDraftInvoiceAction = async (
+  salesOrderId: string,
+  firm: InvoiceFirm,
+) => {
   await requirePermission("accounts.write");
 
   try {
@@ -26,6 +32,8 @@ export const createDraftInvoiceAction = async (salesOrderId: string) => {
             status: true,
             orderVersion: true,
             gst: true,
+            discount: true,
+            discountTotal: true,
             customerId: true,
             clientName: true,
             poNumber: true,
@@ -113,13 +121,7 @@ export const createDraftInvoiceAction = async (salesOrderId: string) => {
         const fyStartYear = getFinancialYearStartYear();
         const invoiceFy = getFinancialYearLabelFromStartYear(fyStartYear);
 
-        const latestInvoiceInFy = await tx.invoice.findFirst({
-          where: { invoiceFy },
-          orderBy: { invoiceNo: "desc" },
-          select: { invoiceNo: true },
-        });
-
-        const invoiceNo = (latestInvoiceInFy?.invoiceNo ?? 0) + 1;
+        const invoiceNo = await getNextInvoiceNo(tx, firm, invoiceFy);
 
         const draftItems: InvoiceDraftData["items"] = invoiceableItems.map(
           (item, index) => {
@@ -164,12 +166,15 @@ export const createDraftInvoiceAction = async (salesOrderId: string) => {
           (acc, item) => acc + item.lineGstTotal,
           0,
         );
-        const grandTotal = subtotal + gstTotal;
+        const { discountTotal, taxableTotal, ...invoiceDiscount } =
+          await getOrderInvoiceDiscount(tx, order, draftItems);
+        const grandTotal = taxableTotal + gstTotal;
 
         const draftData: InvoiceDraftData = {
           header: {
             salesOrderId: order.id,
             gstMode: order.gst,
+            ...invoiceDiscount,
             customerId: order.customerId ?? null,
             invoiceDate: new Date().toISOString(),
             dueDate: null,
@@ -187,8 +192,8 @@ export const createDraftInvoiceAction = async (salesOrderId: string) => {
             transportationAmount: null,
             remarks: null,
             subtotal,
-            discountTotal: 0,
-            taxableTotal: subtotal,
+            discountTotal,
+            taxableTotal,
             gstTotal,
             grandTotal,
           },
@@ -198,6 +203,7 @@ export const createDraftInvoiceAction = async (salesOrderId: string) => {
 
         const invoice = await tx.invoice.create({
           data: {
+            firm,
             invoiceNo,
             invoiceFy,
             status: "DRAFT",
@@ -217,8 +223,8 @@ export const createDraftInvoiceAction = async (salesOrderId: string) => {
             transportationAmount: null,
 
             subtotal,
-            discountTotal: 0,
-            taxableTotal: subtotal,
+            discountTotal,
+            taxableTotal,
             gstTotal,
             grandTotal,
 

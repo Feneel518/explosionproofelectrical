@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 
 import { requirePermission } from "@/lib/check/permissions";
 import { prisma } from "@/lib/prisma/db";
+import { formatInvoiceNumber } from "@/lib/invoices/firm";
 
 import { getInvoiceEditDataAction } from "./getInvoiceEditDataAction";
 import type { UpdateInvoiceDraftPayload } from "./updateInvoiceDraftData";
@@ -33,6 +34,7 @@ export async function detachSalesOrderFromInvoiceDraftAction(
             status: true,
             salesOrderId: true,
             customerId: true,
+            firm: true,
             invoiceFy: true,
             gstMode: true,
           },
@@ -56,8 +58,10 @@ export async function detachSalesOrderFromInvoiceDraftAction(
           };
         }
 
+        const firm = payload.header.firm ?? invoice.firm;
         const duplicate = await tx.invoice.findFirst({
           where: {
+            firm,
             invoiceFy: invoice.invoiceFy,
             invoiceNo: payload.header.invoiceNo,
             NOT: { id: invoiceId },
@@ -68,7 +72,7 @@ export async function detachSalesOrderFromInvoiceDraftAction(
         if (duplicate) {
           return {
             ok: false as const,
-            message: `Invoice number ${payload.header.invoiceNo} already exists in ${invoice.invoiceFy}`,
+            message: `Invoice number ${formatInvoiceNumber({ firm, invoiceFy: invoice.invoiceFy, invoiceNo: payload.header.invoiceNo })} already exists`,
           };
         }
 
@@ -101,6 +105,7 @@ export async function detachSalesOrderFromInvoiceDraftAction(
             salesOrderId: null,
             salesOrderVersionSnapshot: null,
             customerId: offlinePayload.header.customerId,
+            firm,
             invoiceNo: offlinePayload.header.invoiceNo,
             invoiceDate: new Date(offlinePayload.header.invoiceDate),
             dispatchDate: offlinePayload.header.dispatchDate

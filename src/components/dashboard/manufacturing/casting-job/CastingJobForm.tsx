@@ -30,7 +30,7 @@ import { SupplierCombobox } from "@/components/dashboard/global/SupplierCombobox
 import { RawMaterialSearchItem } from "@/lib/types/RawMaterialSearchItem";
 import { CastingJobDraftData } from "@/lib/actions/dashboard/manufacturing/casting-job/createDraftCastingJobAction";
 import { finalizeCastingJobAction } from "@/lib/actions/dashboard/manufacturing/casting-job/finalizeCastingJobAction";
-import { getRawMaterialIssueBalancesAction } from "@/lib/actions/dashboard/manufacturing/material-issue/getRawMaterialIssueBalancesAction";
+import { getCastingInputBalancesAction } from "@/lib/actions/dashboard/manufacturing/casting-job/getCastingInputBalancesAction";
 import { formatFinancialDocumentNumber } from "@/lib/helpers/globalHelpers/financialYear";
 import { cn } from "@/lib/utils";
 import { useCastingJobDraftAutosave } from "@/hooks/use-casting-job-draft-autosave";
@@ -141,14 +141,12 @@ export default function CastingJobForm({
         return;
       }
 
-      const res = await getRawMaterialIssueBalancesAction(ids);
-      if (!res.ok || cancelled) return;
-
-      const next: Record<string, number> = {};
-      for (const row of res.balances) {
-        next[row.rawMaterialId] = Number(row.qtyOnHand || 0);
+      try {
+        const balances = await getCastingInputBalancesAction(ids);
+        if (!cancelled) setBalanceByRawMaterialId(Object.fromEntries(balances.map((row) => [row.rawMaterialId, row.qtyOnHand])));
+      } catch {
+        if (!cancelled) toast.error("Could not load casting input stock. Reload the draft to try again.");
       }
-      if (!cancelled) setBalanceByRawMaterialId(next);
     }
 
     loadBalances();
@@ -446,7 +444,7 @@ export default function CastingJobForm({
               </div>
 
               <div className="space-y-1">
-                <label className="text-sm">Worker Type</label>
+                <label className="text-sm">Casting arrangement</label>
                 <Select
                   value={workerType}
                   onValueChange={(value) => {
@@ -471,7 +469,7 @@ export default function CastingJobForm({
               </div>
 
               <div className="space-y-1">
-                <label className="text-sm">Worker</label>
+                <label className="text-sm">{workerType === "JOB_WORK" ? "Casting worker (if paid through payroll)" : "Casting worker"}</label>
                 <Select
                   value={draft.header.workerId ?? "__none"}
                   onValueChange={selectWorker}
@@ -480,7 +478,7 @@ export default function CastingJobForm({
                     <SelectValue placeholder="Select worker" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="__none">Select worker</SelectItem>
+                    <SelectItem value="__none">{workerType === "JOB_WORK" ? "No payroll worker" : "Select worker"}</SelectItem>
                     {workers.map((worker) => (
                       <SelectItem key={worker.id} value={worker.id}>
                         {worker.name} ({worker.code}) · {worker.role}
@@ -488,19 +486,23 @@ export default function CastingJobForm({
                     ))}
                   </SelectContent>
                 </Select>
-                {workers.length === 0 ? (
+                {workers.length === 0 && workerType !== "JOB_WORK" ? (
                   <p className="text-xs text-destructive">
-                    Add an active worker under Contractors → Workers first.
+                    Add an active worker under Casting workers → Workers first.
                   </p>
                 ) : null}
               </div>
 
               <div className="space-y-1 md:col-span-2">
-                <label className="text-sm">Supplier (Optional)</label>
+                <label className="text-sm">{workerType === "JOB_WORK" ? "Foundry or die holder" : "Supplier (optional)"}</label>
                 <SupplierCombobox
                   value={draft.header.supplierId ?? null}
                   onChange={(supplierId) => setHeaderValue("supplierId", supplierId)}
+                  placeholder={workerType === "JOB_WORK" ? "Select a supplier" : undefined}
                 />
+                {workerType === "JOB_WORK" && (
+                  <p className="text-xs text-muted-foreground">Choose the supplier receiving the metal. Select a casting worker only if the job belongs in worker payroll.</p>
+                )}
               </div>
 
               <div className="space-y-1 lg:col-span-3">
@@ -614,7 +616,19 @@ export default function CastingJobForm({
                           </p>
                         ) : null}
                       </div>
-
+                      <div className="space-y-1">
+                        <label htmlFor={`jalan-${item.id}`} className="text-sm">Expected jalan (%)</label>
+                        <Input
+                          id={`jalan-${item.id}`}
+                          type="number"
+                          min={0}
+                          max={100}
+                          step="0.001"
+                          placeholder="e.g. 3 or 5"
+                          value={item.expectedJalanPercent ?? ""}
+                          onChange={(event) => updateItem(index, "expectedJalanPercent", event.target.value === "" ? null : Number(event.target.value))}
+                        />
+                      </div>
                     </div>
                   </div>
                 ))

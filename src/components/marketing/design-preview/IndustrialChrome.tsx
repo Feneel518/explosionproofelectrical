@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { AnimatePresence, motion, useMotionValueEvent, useReducedMotion, useScroll } from "motion/react";
-import { ArrowUpRight, Menu, X } from "lucide-react";
+import { ArrowUpRight, Menu, Search, X } from "lucide-react";
 import { COMPANY_ADDRESS, COMPANY_EMAIL, SITE_NAME } from "@/lib/seo/site";
 import { AutoReveal } from "@/components/site/motion";
 import styles from "./chrome.module.css";
@@ -63,6 +63,7 @@ export function IndustrialHeader() {
         </Link>)}
       </nav>
       <div className={styles.actions}>
+        <Link href="/search" className={styles.searchLink} aria-label="Search website" aria-current={isActive("/search") ? "page" : undefined} onClick={() => setOpenPath(null)}><Search size={18} aria-hidden="true" /></Link>
         <Link href="/contact" className={styles.cta}>Get a quote <ArrowUpRight size={15} /></Link>
         <button className={styles.menuButton} aria-label={open ? "Close navigation" : "Open navigation"} aria-expanded={open} aria-controls="mobile-navigation" onClick={() => setOpenPath(open ? null : pathname)}>{open ? <X size={20} /> : <Menu size={20} />}</button>
       </div>

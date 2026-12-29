@@ -22,12 +22,13 @@ export function GmailNotificationBell() {
       <PopoverHeader><PopoverTitle>Gmail notifications</PopoverTitle></PopoverHeader>
       <div className="mt-3 flex flex-col gap-3">
         {loading ? <p className="text-sm text-muted-foreground">Checking your inbox…</p>
-          : error ? <p role="status" className="text-sm text-destructive">{error}</p>
-          : !data?.connection ? <p className="text-sm text-muted-foreground">Connect Gmail to see incoming orders and inquiries here.</p>
+          : error && !count ? <p role="status" className="text-sm text-destructive">{error}</p>
+          : !data?.mailboxes.length ? <p className="text-sm text-muted-foreground">Connect Gmail to see incoming orders and inquiries here.</p>
           : count === 0 ? <p className="text-sm text-muted-foreground">You’re all caught up.</p>
           : data.unreadPreview.map((item) => <Link key={item.id} href={`/dashboard/inbox?message=${item.id}`} className="flex min-w-0 flex-col gap-1 text-sm hover:underline">
             <span className="truncate font-medium">{item.subject}</span>
             <span className="truncate text-muted-foreground">{item.sender}</span>
+            {data.mailboxes.length > 1 && <span className="truncate text-xs text-muted-foreground">To {data.mailboxes.find(mailbox => mailbox.id === item.mailboxId)?.email}</span>}
           </Link>)}
         <Button asChild variant="outline" size="sm"><Link href="/dashboard/inbox">Open sales inbox</Link></Button>
       </div>

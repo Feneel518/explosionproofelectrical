@@ -4,6 +4,8 @@ import { requirePermission } from "@/lib/check/permissions";
 import { getFinancialYearLabelFromStartYear } from "@/lib/helpers/globalHelpers/financialYear";
 import { prisma } from "@/lib/prisma/db";
 import { InvoiceDraftData } from "@/lib/types/Invoicetable";
+import { getNextInvoiceNo } from "@/lib/invoices/nextInvoiceNo";
+import type { InvoiceFirm } from "@prisma/client";
 import { INVOICE_TRANSACTION_OPTIONS } from "./transactionOptions";
 
 function getFinancialYearStartYear(date = new Date()) {
@@ -12,7 +14,7 @@ function getFinancialYearStartYear(date = new Date()) {
   return month >= 4 ? year : year - 1;
 }
 
-export async function createOfflineDraftInvoiceAction() {
+export async function createOfflineDraftInvoiceAction(firm: InvoiceFirm) {
   await requirePermission("accounts.write");
 
   try {
@@ -21,13 +23,7 @@ export async function createOfflineDraftInvoiceAction() {
         const fyStartYear = getFinancialYearStartYear();
         const invoiceFy = getFinancialYearLabelFromStartYear(fyStartYear);
 
-        const latestInvoiceInFy = await tx.invoice.findFirst({
-          where: { invoiceFy },
-          orderBy: { invoiceNo: "desc" },
-          select: { invoiceNo: true },
-        });
-
-        const invoiceNo = (latestInvoiceInFy?.invoiceNo ?? 0) + 1;
+        const invoiceNo = await getNextInvoiceNo(tx, firm, invoiceFy);
 
         const defaultItemId = crypto.randomUUID();
         const draftItems: InvoiceDraftData["items"] = [
@@ -95,6 +91,7 @@ export async function createOfflineDraftInvoiceAction() {
 
         const invoice = await tx.invoice.create({
           data: {
+            firm,
             invoiceNo,
             invoiceFy,
             status: "DRAFT",

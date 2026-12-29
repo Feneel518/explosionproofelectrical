@@ -26,6 +26,7 @@ import { InvoiceStatus } from "@prisma/client";
 import InvoiceToolbar from "./InvoiceToolbar";
 import { InvoiceListItem } from "@/lib/types/Invoicetable";
 import { formatFinancialDocumentNumber } from "@/lib/helpers/globalHelpers/financialYear";
+import { formatInvoiceNumber } from "@/lib/invoices/firm";
 import { getPaymentReminderState } from "@/lib/helpers/globalHelpers/invoicePaymentReminder";
 import type { ClientSafe } from "@/lib/helpers/server/serializeForClient";
 import DocumentItemsPreview from "@/components/dashboard/sales/DocumentItemsPreview";
@@ -161,10 +162,7 @@ const InvoiceTable: FC<InvoiceTableProps> = ({
 
                     <div className="mt-1 text-xs text-muted-foreground">
                       <span className="font-medium text-foreground">
-                        {formatFinancialDocumentNumber(
-                          inv.invoiceFy,
-                          inv.invoiceNo,
-                        )}
+                        {formatInvoiceNumber(inv)}
                       </span>
                       {" • "}
                       <span>
@@ -223,7 +221,7 @@ const InvoiceTable: FC<InvoiceTableProps> = ({
                     mobile
                     kind="invoice"
                     id={inv.id}
-                    number={formatFinancialDocumentNumber(inv.invoiceFy, inv.invoiceNo)}
+                    number={formatInvoiceNumber(inv)}
                     href={`/dashboard/sales/invoices/${inv.id}`}
                   />
                   <InvoiceAction
@@ -283,7 +281,7 @@ const InvoiceTable: FC<InvoiceTableProps> = ({
                       <DocumentItemsPreview
                         kind="invoice"
                         id={inv.id}
-                        number={formatFinancialDocumentNumber(inv.invoiceFy, inv.invoiceNo)}
+                        number={formatInvoiceNumber(inv)}
                         href={`/dashboard/sales/invoices/${inv.id}`}
                       />
                       <div className="text-xs text-muted-foreground">

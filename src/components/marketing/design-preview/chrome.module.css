@@ -35,6 +35,8 @@
 .actions { display: flex; align-items: center; gap: 6px; }
 .cta { display: inline-flex; align-items: center; gap: 6px; height: 44px; padding: 0 18px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 14px; font-weight: 550; transition: background .25s, transform .25s var(--ease-out); }
 .cta:hover { background: var(--accent-2); transform: translateY(-1px); }
+.searchLink { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; color: #fff; transition: background .25s; }
+.searchLink:hover, .searchLink[aria-current="page"] { background: rgb(255 255 255 / .12); }
 .menuButton { display: none; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%; background: rgb(255 255 255 / .08); color: #fff; cursor: pointer; }
 
 .mobileMenu { position: fixed; z-index: 55; inset: 0; display: flex; flex-direction: column; justify-content: space-between; padding: 110px var(--gutter) 36px; background: var(--block); color: var(--on-ink); }

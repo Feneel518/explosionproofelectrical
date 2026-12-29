@@ -5,7 +5,7 @@ import { withSerializableRetry } from "@/lib/prisma/withSerializableRetry";
 
 
 import { requirePermission } from "@/lib/check/permissions";
-import { formatFinancialDocumentNumber } from "@/lib/helpers/globalHelpers/financialYear";
+import { formatInvoiceNumber } from "@/lib/invoices/firm";
 import { postStockMovement } from "@/lib/helpers/inventory/postStockMovement";
 import { prisma } from "@/lib/prisma/db";
 
@@ -38,6 +38,7 @@ export const finalizeInvoiceAction = async (id: string) => {
       select: {
         id: true,
         status: true,
+        firm: true,
         invoiceNo: true,
         invoiceFy: true,
         salesOrderId: true,
@@ -273,10 +274,7 @@ export const finalizeInvoiceAction = async (id: string) => {
         toDateOrNull(draft.header.dispatchDate) ??
         toDateOrNull(draft.header.invoiceDate) ??
         new Date();
-      const referenceNo = formatFinancialDocumentNumber(
-        invoice.invoiceFy,
-        invoice.invoiceNo,
-      );
+      const referenceNo = formatInvoiceNumber(invoice);
 
       const variantIds = Array.from(
         new Set(

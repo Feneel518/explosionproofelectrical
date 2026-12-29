@@ -67,6 +67,7 @@ const page: FC<PageProps> = async ({ params, searchParams }) => {
       className={`${lora.className} flex flex-col items-center justify-center gap-4 print:gap-0 my-20 print:my-0`}>
       <InvoicePackingStickerCopy
         invoice={{
+          firm: invoice.firm,
           invoiceNo: invoice.invoiceNo,
           invoiceFy: invoice.invoiceFy,
           clientName,

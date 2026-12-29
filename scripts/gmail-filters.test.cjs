@@ -96,8 +96,9 @@ test('imported mail beyond the first 100 alerts remains reachable on the next pa
     '@/lib/gmail/google': { gmailIsConfigured: () => false, DEFAULT_GMAIL_QUERY: 'subject:enquiry' },
     '@/lib/gmail/sync': { syncGmail: async () => {} },
     '@/lib/prisma/db': { prisma: {
-      gmailConnection: { findUnique: async () => null }, gmailThreadLink: { findMany: async () => [] }, gmailDraftPreparation: { findMany: async () => [] },
+      gmailConnection: { findMany: async () => [] }, gmailThreadLink: { findMany: async () => [] }, gmailDraftPreparation: { findMany: async () => [] },
       gmailNotification: {
+        groupBy: async () => [],
         findMany: async ({ where, skip = 0, take }) => rows.filter(row => row.userId === where.userId).slice(skip, skip + take),
         count: async () => rows.length,
       },
@@ -188,7 +189,8 @@ test('the bell can preview unread mail even when it is older than the first page
   const { getGmailInboxAction } = load('src/lib/actions/dashboard/gmail/inboxActions', {
     '@/lib/check/permissions': { requirePermission: async () => ({ user: { id: 'fixture-owner' } }) },
     '@/lib/gmail/google': { gmailIsConfigured: () => false }, '@/lib/gmail/sync': {},
-    '@/lib/prisma/db': { prisma: { gmailConnection: { findUnique: async () => null }, gmailThreadLink: { findMany: async () => [] }, gmailDraftPreparation: { findMany: async () => [] }, gmailNotification: {
+    '@/lib/prisma/db': { prisma: { gmailConnection: { findMany: async () => [] }, gmailThreadLink: { findMany: async () => [] }, gmailDraftPreparation: { findMany: async () => [] }, gmailNotification: {
+      groupBy: async ({ where }) => [{ connectionId: 'mailbox', _count: { _all: where.category ? 0 : matching(where).length } }],
       count: async ({ where }) => matching(where).length,
       findMany: async ({ where, skip = 0, take }) => matching(where).slice(skip, skip + take),
     } } },

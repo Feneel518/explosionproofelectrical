@@ -1,3 +1,4 @@
+import { calculateOrderTotals, parseOrderDiscount } from "@/lib/helpers/globalHelpers/orderDiscount";
 // lib/validators/dashboard/sales/orders/SalesOrderValidator.ts
 import { z } from "zod";
 import {
@@ -274,7 +275,13 @@ export const SalesOrderHeaderSchema = z.object({
     .nativeEnum(TransportationPayment)
     .default(TransportationPayment.TO_PAY),
 
-  discount: nullableTrimmedString.optional(),
+  discount: nullableTrimmedString.optional().superRefine((value, ctx) => {
+    if (!parseOrderDiscount(value))
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Enter a percentage such as 5% (up to 100%) or an amount such as ₹1000",
+      });
+  }),
   poFile: z.array(SalesOrderPoFileSchema).default([]).optional().nullable(),
 
   subtotal: coerceNumberFromInput("Subtotal", 0).optional().default(0),
@@ -405,6 +412,18 @@ export const SalesOrderSchema = z
         code: z.ZodIssueCode.custom,
         path: ["header", "totalPendingQty"],
         message: "Total pending qty does not match items",
+      });
+    }
+
+    const discountError = calculateOrderTotals(
+      computedSubtotal,
+      data.header.discount,
+    ).error;
+    if (discountError) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["header", "discount"],
+        message: discountError,
       });
     }
 

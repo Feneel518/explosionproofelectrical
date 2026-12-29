@@ -13,12 +13,14 @@ import {
 } from "@/lib/helpers/globalHelpers/invoicePaymentReminder";
 import { setInvoicePaymentReceivedAction } from "@/lib/actions/dashboard/sales/invoice/setInvoicePaymentReceivedAction";
 import { sendInvoicePaymentReminderEmailAction } from "@/lib/actions/dashboard/sales/invoice/sendInvoicePaymentReminderEmailAction";
-import { formatFinancialDocumentNumber } from "@/lib/helpers/globalHelpers/financialYear";
+import { formatInvoiceNumber } from "@/lib/invoices/firm";
+import type { InvoiceFirm } from "@prisma/client";
 
 type Props = {
   invoice: {
     id: string;
     status: string;
+    firm: InvoiceFirm;
     invoiceNo: number;
     invoiceFy: string;
     invoiceDate?: Date | string | null;
@@ -96,10 +98,7 @@ export default function InvoicePaymentReminderCard({ invoice }: Props) {
     invoice.salesOrder?.receivedFromEmail?.trim() ||
     "";
 
-  const invoiceNumber = formatFinancialDocumentNumber(
-    invoice.invoiceFy,
-    invoice.invoiceNo,
-  );
+  const invoiceNumber = formatInvoiceNumber(invoice);
 
   const canUpdatePayment = invoice.status === "FINALIZED";
   const canSendReminder =

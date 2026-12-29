@@ -10,14 +10,14 @@ export async function createGmailSalesDraft(tx: Prisma.TransactionClient, userId
   const context = [`Email: ${message.subject}`, `From: ${message.sender}`, `Received: ${message.receivedAt.toISOString()}`, "", message.bodyText || message.snippet || "Open the linked email to review the requirement."].join("\n").slice(0, 30_000);
   // Repeated clicks, including two browser tabs, reuse the same conversation draft.
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${userId}), hashtext(${message.threadId + kind}))`;
-  const existing = await tx.gmailThreadLink.findFirst({ where: { userId: userId, threadId: message.threadId, ...(kind === "QUOTATION" ? { quotation: { deletedAt: null, status: "DRAFT" } } : { salesOrder: { deletedAt: null, status: "DRAFT" } }) }, select: { quotationId: true, salesOrderId: true } });
+  const existing = await tx.gmailThreadLink.findFirst({ where: { connectionId: message.connectionId, threadId: message.threadId, ...(kind === "QUOTATION" ? { quotation: { deletedAt: null, status: "DRAFT" } } : { salesOrder: { deletedAt: null, status: "DRAFT" } }) }, select: { quotationId: true, salesOrderId: true } });
   const existingId = kind === "QUOTATION" ? existing?.quotationId : existing?.salesOrderId;
   if (existingId && !options.createNew) return { id: existingId, href: `/dashboard/sales/${kind === "QUOTATION" ? "quotations" : "orders"}/${existingId}/edit`, reused: true };
   const customers = await findGmailCustomers(tx, message);
   // The company named on the customer's order settles which customer it is when the sender alone does not.
   const customer = customers.length === 1 ? customers[0] : options.buyer ?? null;
   const linkedQuotations = kind === "ORDER" ? await tx.gmailThreadLink.findMany({
-    where: { userId, threadId: message.threadId, quotation: { deletedAt: null, convertedToOrderAt: null, status: { in: ["READY", "SENT", "FOLLOWUP"] } } },
+    where: { connectionId: message.connectionId, threadId: message.threadId, quotation: { deletedAt: null, convertedToOrderAt: null, status: { in: ["READY", "SENT", "FOLLOWUP"] } } },
     select: { quotation: { select: { id: true, customerId: true, clientName: true, gst: true, packingCharges: true, paymentTerms: true, transportationPayment: true, deliveryDate: true } } },
   }) : [];
   const sourceQuotation = linkedQuotations.length === 1 ? linkedQuotations[0].quotation : null;
@@ -52,7 +52,7 @@ export async function createGmailSalesDraft(tx: Prisma.TransactionClient, userId
     }, select: { id: true } });
     recordId = draft.id;
   }
-  await tx.gmailThreadLink.create({ data: { userId: userId, threadId: message.threadId, ...(kind === "QUOTATION" ? { quotationId: recordId } : { salesOrderId: recordId }) } });
-  await tx.gmailNotification.updateMany({ where: { userId: userId, threadId: message.threadId, status: "NEW" }, data: { status: "IN_PROGRESS" } });
+  await tx.gmailThreadLink.create({ data: { userId: userId, connectionId: message.connectionId, threadId: message.threadId, ...(kind === "QUOTATION" ? { quotationId: recordId } : { salesOrderId: recordId }) } });
+  await tx.gmailNotification.updateMany({ where: { connectionId: message.connectionId, threadId: message.threadId, status: "NEW" }, data: { status: "IN_PROGRESS" } });
   return { id: recordId, href: `/dashboard/sales/${kind === "QUOTATION" ? "quotations" : "orders"}/${recordId}/edit`, reused: false };
 }

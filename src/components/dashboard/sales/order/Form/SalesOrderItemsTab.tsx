@@ -21,6 +21,8 @@ interface SalesOrderItemsTabProps {
   removeItem: (index: number) => void;
   watchedItemsLength: number;
   subtotal: number;
+  discountTotal: number;
+  total: number;
 }
 
 const SalesOrderItemsTab: FC<SalesOrderItemsTabProps> = ({
@@ -33,6 +35,8 @@ const SalesOrderItemsTab: FC<SalesOrderItemsTabProps> = ({
   removeItem,
   watchedItemsLength,
   subtotal,
+  discountTotal,
+  total,
 }) => {
   return (
     <>
@@ -82,8 +86,14 @@ const SalesOrderItemsTab: FC<SalesOrderItemsTabProps> = ({
           </div>
 
           <div className="grid gap-1 text-right">
-            <div className="text-sm text-muted-foreground">Subtotal</div>
-            <div className="text-2xl font-bold">₹{subtotal.toFixed(2)}</div>
+            {discountTotal > 0 ? (
+              <div className="text-sm text-muted-foreground">
+                Subtotal ₹{subtotal.toFixed(2)} − Discount ₹
+                {discountTotal.toFixed(2)}
+              </div>
+            ) : null}
+            <div className="text-sm text-muted-foreground">Total</div>
+            <div className="text-2xl font-bold">₹{total.toFixed(2)}</div>
           </div>
         </CardContent>
       </Card>

@@ -7,6 +7,7 @@ import {
 
 export const invoiceListSelect = {
   id: true,
+  firm: true,
   invoiceNo: true,
   invoiceFy: true,
   status: true,
@@ -136,6 +137,7 @@ export const invoiceCreateSalesOrderSelect = {
     },
     select: {
       id: true,
+      firm: true,
       invoiceNo: true,
       invoiceFy: true,
       status: true,

@@ -57,9 +57,9 @@ export async function linkGmailSalesSuggestionAction(notificationId: string, kin
   const targetId = z.string().uuid().parse(recordId);
   const targetKind = z.enum(["ORDER", "QUOTATION"]).parse(kind);
   await prisma.$transaction(async tx => {
-    const alert = await tx.gmailNotification.findFirst({ where: { id, userId: user.id }, select: { threadId: true } });
+    const alert = await tx.gmailNotification.findFirst({ where: { id, userId: user.id }, select: { threadId: true, connectionId: true } });
     if (!alert) throw new Error("Email not found. Refresh your inbox and try again.");
-    await linkSalesConversation(tx, user.id, alert.threadId, targetKind, targetId);
+    await linkSalesConversation(tx, { userId: user.id, connectionId: alert.connectionId }, alert.threadId, targetKind, targetId);
   });
   return { success: true };
 }

@@ -2,6 +2,7 @@
 
 import { requirePermission } from "@/lib/check/permissions";
 import { prisma } from "@/lib/prisma/db";
+import { formatInvoiceNumber } from "@/lib/invoices/firm";
 
 export type CustomerLastVariantPrice = {
   variantId: string;
@@ -59,6 +60,7 @@ export async function getCustomerLastVariantPricesAction({
       invoice: {
         select: {
           id: true,
+          firm: true,
           invoiceNo: true,
           invoiceFy: true,
           invoiceDate: true,
@@ -81,7 +83,7 @@ export async function getCustomerLastVariantPricesAction({
       unitPrice: Number(row.unitPrice || 0),
       source: "INVOICE",
       sourceId: row.invoice.id,
-      sourceNo: `${row.invoice.invoiceFy}-${String(row.invoice.invoiceNo).padStart(3, "0")}`,
+      sourceNo: formatInvoiceNumber(row.invoice),
       sourcePoNumber: row.invoice.poNumber ?? null,
       sourceDate: row.invoice.invoiceDate
         ? row.invoice.invoiceDate.toISOString()

@@ -3,6 +3,7 @@
   "regions": ["sin1"],
   "crons": [
     { "path": "/api/cron/gmail", "schedule": "*/5 * * * *" },
+    { "path": "/api/cron/search", "schedule": "0 2 * * *" },
     { "path": "/api/jobs/email-outbox", "schedule": "* * * * *" }
   ]
 }

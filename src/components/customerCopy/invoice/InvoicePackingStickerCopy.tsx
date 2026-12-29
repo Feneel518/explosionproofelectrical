@@ -3,7 +3,8 @@
 import { FC, useMemo } from "react";
 
 import { Button } from "@/components/ui/button";
-import { formatPrefixedFinancialDocumentNumber } from "@/lib/helpers/globalHelpers/financialYear";
+import { formatInvoiceNumber, formatPrintedInvoiceNumber } from "@/lib/invoices/firm";
+import type { InvoiceFirm } from "@prisma/client";
 
 type PackingSticker = {
   id: string;
@@ -17,6 +18,7 @@ type PackingSticker = {
 };
 
 type InvoiceStickerMeta = {
+  firm: InvoiceFirm;
   invoiceNo: number;
   invoiceFy: string;
   clientName?: string | null;
@@ -55,7 +57,7 @@ const InvoicePackingStickerCopy: FC<InvoicePackingStickerCopyProps> = ({
 
   const handlePrint = () => {
     const originalTitle = document.title;
-    document.title = `Packing-Stickers-${formatPrefixedFinancialDocumentNumber("", invoice.invoiceFy, invoice.invoiceNo)}`;
+    document.title = `Packing-Stickers-${formatInvoiceNumber(invoice)}`;
 
     window.print();
 
@@ -91,11 +93,7 @@ const InvoicePackingStickerCopy: FC<InvoicePackingStickerCopyProps> = ({
                 <div className="mb-2 flex items-center justify-between text-xs">
                   <div className="font-semibold">
                     Packing Stickers -{" "}
-                    {formatPrefixedFinancialDocumentNumber(
-                      "ExIN-",
-                      invoice.invoiceFy,
-                      invoice.invoiceNo,
-                    )}
+                    {formatPrintedInvoiceNumber(invoice)}
                   </div>
                   <div>
                     Page {pageNumber} / {pages.length} - 10 stickers/page
@@ -114,15 +112,13 @@ const InvoicePackingStickerCopy: FC<InvoicePackingStickerCopyProps> = ({
                           {sticker ? (
                             <div className="flex h-full flex-col gap-1">
                               <div className="text-[10px] font-semibold uppercase">
-                                Explosion Proof Electrical Control
+                                {invoice.firm === "EXPROOF"
+                                  ? "Exproof"
+                                  : "Explosion Proof Electrical Control"}
                               </div>
 
                               <div className="text-[10px]">
-                                {formatPrefixedFinancialDocumentNumber(
-                                  "ExIN-",
-                                  invoice.invoiceFy,
-                                  invoice.invoiceNo,
-                                )}
+                                {formatPrintedInvoiceNumber(invoice)}
                               </div>
 
                               <div className="text-[10px] font-semibold">

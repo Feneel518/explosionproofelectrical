@@ -8,7 +8,7 @@ import {
   getPaymentDueDateFromTerms,
   getPaymentTermsLabel,
 } from "@/lib/helpers/globalHelpers/invoicePaymentReminder";
-import { formatFinancialDocumentNumber } from "@/lib/helpers/globalHelpers/financialYear";
+import { formatInvoiceNumber } from "@/lib/invoices/firm";
 import {
   escapeEmailHtml,
   renderEmailInfoTable,
@@ -44,6 +44,7 @@ export async function sendInvoicePaymentReminderEmailAction(invoiceId: string) {
       where: { id: invoiceId },
       select: {
         id: true,
+        firm: true,
         invoiceNo: true,
         invoiceFy: true,
         status: true,
@@ -107,10 +108,7 @@ export async function sendInvoicePaymentReminderEmailAction(invoiceId: string) {
       };
     }
 
-    const invoiceNumber = formatFinancialDocumentNumber(
-      invoice.invoiceFy,
-      invoice.invoiceNo,
-    );
+    const invoiceNumber = formatInvoiceNumber(invoice);
 
     const paymentTerms = invoice.salesOrder?.paymentTerms ?? null;
     const paymentTermsLabel = getPaymentTermsLabel(paymentTerms);

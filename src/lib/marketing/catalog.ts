@@ -78,21 +78,17 @@ export type CatalogProductRow = {
   variants: (Omit<CatalogVariant, "specs"> & { displayName?: string | null } & Partial<Record<keyof typeof variantFields, string | null>>)[];
 };
 
+export function getPublishedCatalogCategories() {
+  return prisma.category.findMany({
+    where: { status: "ACTIVE", deletedAt: null },
+    orderBy: { name: "asc" },
+    select: { name: true, slug: true },
+  });
+}
+
 export const getCatalogData = cache(async () => {
   const [categories, products] = await Promise.all([
-    prisma.category.findMany({
-      where: {
-        status: "ACTIVE",
-        deletedAt: null,
-      },
-      orderBy: {
-        name: "asc",
-      },
-      select: {
-        name: true,
-        slug: true,
-      },
-    }),
+    getPublishedCatalogCategories(),
     prisma.product.findMany({
       where: activeCatalogProductWhere(),
       orderBy: {
@@ -179,6 +175,10 @@ export async function getCatalogPdfProducts(): Promise<CatalogProductDetail[]> {
     const { readCatalogOverNeonHttp } = await import("./catalogNeonHttp");
     return readCatalogOverNeonHttp();
   }
+  return getPublishedCatalogProducts();
+}
+
+export async function getPublishedCatalogProducts(): Promise<CatalogProductDetail[]> {
   const products = await prisma.product.findMany({
     where: activeCatalogProductWhere(),
     orderBy: [{ category: { name: "asc" } }, { createdAt: "asc" }],

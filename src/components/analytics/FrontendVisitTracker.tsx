@@ -29,7 +29,7 @@ export default function FrontendVisitTracker() {
     if (!pathname || !shouldTrack(pathname)) return;
     if (typeof window === "undefined") return;
 
-    const search = window.location.search.replace(/^\?/, "");
+    const search = pathname === "/search" ? "" : window.location.search.replace(/^\?/, "");
     const queryParams = new URLSearchParams(search);
     const dedupeKey = `${pathname}?${search}`;
     if (lastSentKeyRef.current === dedupeKey) return;

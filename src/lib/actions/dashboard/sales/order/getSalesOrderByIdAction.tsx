@@ -77,6 +77,7 @@ export const getSalesOrderByIdAction = async (id: string) => {
         },
         select: {
           id: true,
+          firm: true,
           invoiceNo: true,
           invoiceFy: true,
           status: true,

@@ -35,28 +35,30 @@ export async function POST(request: Request) {
   if (uploads.length > 10) return reply("Attach up to 10 files.", 400);
   if (uploads.reduce((total, file) => total + file.size, 0) > MAX_UPLOAD_BYTES) return reply("Attach files up to 4 MB in total, or share larger files from Gmail.", 413);
 
-  const connection = await prisma.gmailConnection.findUnique({ where: { userId: user.id }, select: { email: true, grantedScopes: true, connectedAt: true } });
-  if (!connection) return reply("Connect Gmail before sending email.", 409);
-  if (!gmailCanSend(connection.grantedScopes)) return reply("Reconnect Gmail from mailbox settings and allow sending.", 409);
+  // A reply or forward leaves from the mailbox that received the email; a new email from the chosen one.
+  const notification = input.mode === "NEW" ? null : await prisma.gmailNotification.findFirst({ where: { id: input.notificationId, userId: user.id }, select: { threadId: true, connectionId: true } });
+  if (input.mode !== "NEW" && !notification) return reply("The original conversation is no longer available.", 404);
+  const mailboxId = notification?.connectionId ?? input.mailboxId;
+  const connections = await prisma.gmailConnection.findMany({ where: { userId: user.id, ...(mailboxId ? { id: mailboxId } : {}) }, select: { id: true, email: true, grantedScopes: true, connectedAt: true }, take: 2 });
+  if (connections.length > 1) return reply("Choose which mailbox to send from.", 400);
+  const connection = connections[0];
+  if (!connection) return reply(mailboxId ? "This mailbox is no longer connected. Reload the inbox." : "Connect Gmail before sending email.", 409);
+  if (!gmailCanSend(connection.grantedScopes)) return reply(`Reconnect ${connection.email} from mailbox settings and allow sending.`, 409);
 
   let raw: string;
   let headers: ThreadHeaders | undefined;
   let accessToken: string;
   try {
-    accessToken = (await gmailAccess(user.id)).accessToken;
-    if (input.mode !== "NEW") {
-      const notification = await prisma.gmailNotification.findFirst({ where: { id: input.notificationId, userId: user.id }, select: { threadId: true } });
-      if (!notification) return reply("The original conversation is no longer available.", 404);
-      headers = await getThreadHeaders(accessToken, input.messageId!, notification.threadId);
-    }
+    accessToken = (await gmailAccess(user.id, connection.id)).accessToken;
+    if (notification) headers = await getThreadHeaders(accessToken, input.messageId!, notification.threadId);
     const files: ComposeFile[] = await Promise.all(uploads.map(async file => ({
       filename: safeFilename(file.name), content: Buffer.from(await file.arrayBuffer()), contentType: file.type || "application/octet-stream",
     })));
     if (input.mode === "FORWARD" && input.forwardAttachments && headers) files.unshift(...await forwardedAttachments(accessToken, input.messageId!, headers.threadId));
     const { text, html } = composeBodies(input);
     raw = await buildComposeMime({ sender: connection.email, to: input.to, cc: input.cc, bcc: input.bcc, subject: input.subject, text, html, reply: input.mode === "FORWARD" ? undefined : headers, files });
-    // A disconnect or mailbox switch while preparing invalidates the send.
-    if (!await prisma.gmailConnection.count({ where: { userId: user.id, connectedAt: connection.connectedAt } })) return reply("Your Gmail connection changed. Reload the inbox.", 409);
+    // A disconnect or reconnect while preparing invalidates the send.
+    if (!await prisma.gmailConnection.count({ where: { id: connection.id, connectedAt: connection.connectedAt } })) return reply("Your Gmail connection changed. Reload the inbox.", 409);
   } catch (error) {
     if (error instanceof ComposeError || error instanceof GmailApiError) return reply(error.message, 400);
     return reply("Could not prepare this email. Check the original conversation and try again.", 400);

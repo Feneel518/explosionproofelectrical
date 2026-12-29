@@ -11,6 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { INVOICE_FIRM_LABELS, INVOICE_FIRMS } from "@/lib/invoices/firm";
 import { useDebouncedValue } from "@/hooks/useDebounce";
 import {
   getFinancialYearLabelFromStartYear,
@@ -72,6 +73,7 @@ const InvoiceToolbar: FC<InvoiceToolbarProps> = ({ qp }) => {
   const activeFilters =
     (qp.q ? 1 : 0) +
     (qp.status !== "ALL" ? 1 : 0) +
+    (qp.firm !== "ALL" ? 1 : 0) +
     (qp.fy !== defaultFy ? 1 : 0) +
     ((qp.year ?? defaultYear) !== defaultYear ? 1 : 0) +
     (qp.customerId ? 1 : 0) +
@@ -86,6 +88,7 @@ const InvoiceToolbar: FC<InvoiceToolbarProps> = ({ qp }) => {
     setState({
       q: "",
       status: "ALL",
+      firm: "ALL",
       year: defaultYear,
       fy: defaultFy,
       customerId: "",
@@ -112,6 +115,25 @@ const InvoiceToolbar: FC<InvoiceToolbarProps> = ({ qp }) => {
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search invoice no / client / PO no / GSTIN…"
           />
+        </div>
+
+        <div>
+          <h3>Firm</h3>
+          <Select
+            value={state.firm}
+            onValueChange={(firm) => setState({ firm, page: 1 })}>
+            <SelectTrigger className="w-full" aria-label="Firm">
+              <SelectValue placeholder="Firm" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">All Firms</SelectItem>
+              {INVOICE_FIRMS.map((firm) => (
+                <SelectItem key={firm} value={firm}>
+                  {INVOICE_FIRM_LABELS[firm]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
 
         <div>

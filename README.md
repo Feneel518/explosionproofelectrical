@@ -22,6 +22,14 @@ You can start editing the page by modifying `app/page.tsx`. The page auto-update
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
+## Website search
+
+The public search page at `/search` matches product names, model numbers, SKUs, specifications, and site content. It combines keyword matches with semantic matches from embeddings stored in Postgres.
+
+To enable semantic matches, apply the Prisma migration with `pnpm exec prisma migrate deploy` on the target database. The database must support pgvector. Vercel deployments can use AI Gateway OIDC. For local indexing, supply `AI_GATEWAY_API_KEY` and run `pnpm search:index`.
+
+Deployments refresh embeddings daily through `/api/cron/search` using the existing `CRON_SECRET`. Run `pnpm search:index` for an immediate refresh. Keyword search works while embeddings are being built or AI Gateway is unavailable.
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:

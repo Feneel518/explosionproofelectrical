@@ -65,11 +65,6 @@ export async function finalizeCastingJobAction(id: string) {
     return { ok: false as const, message: "Casting job draft data missing." };
   }
 
-  const workerId = trimOrNull(draft.header.workerId);
-  if (!workerId) {
-    return { ok: false as const, message: "Select a worker from the worker master." };
-  }
-
   if (!draft.items?.length) {
     return { ok: false as const, message: "Add at least one casting item." };
   }
@@ -80,6 +75,14 @@ export async function finalizeCastingJobAction(id: string) {
       : draft.header.workerType === "CONTRACT"
         ? "CONTRACT"
         : "IN_HOUSE";
+  const workerId = trimOrNull(draft.header.workerId);
+  const supplierId = trimOrNull(draft.header.supplierId);
+  if (!workerId && (workerType !== "JOB_WORK" || !supplierId)) {
+    return {
+      ok: false as const,
+      message: workerType === "JOB_WORK" ? "Select a foundry, die holder, or casting worker." : "Select a casting worker.",
+    };
+  }
 
   const preparedItems: Array<{
     id: string;
@@ -88,6 +91,7 @@ export async function finalizeCastingJobAction(id: string) {
     inputUnit: string | null;
     issuedQty: number;
     issuedWeightKg: number;
+    expectedOutputWeightKg: number | null;
     sortOrder: number;
   }> = [];
   for (let index = 0; index < draft.items.length; index += 1) {
@@ -107,6 +111,10 @@ export async function finalizeCastingJobAction(id: string) {
         message: `Enter issued weight at row ${index + 1}.`,
       };
     }
+    const jalan = item.expectedJalanPercent;
+    if (jalan != null && (!Number.isFinite(jalan) || jalan < 0 || jalan > 100)) {
+      return { ok: false as const, message: `Enter a jalan percentage from 0 to 100 at row ${index + 1}.` };
+    }
 
     preparedItems.push({
       id: item.id || crypto.randomUUID(),
@@ -115,6 +123,7 @@ export async function finalizeCastingJobAction(id: string) {
       inputUnit: trimOrNull(item.inputUnit),
       issuedQty,
       issuedWeightKg,
+      expectedOutputWeightKg: jalan == null ? null : toDecimal3(issuedWeightKg - toDecimal3(issuedWeightKg * jalan / 100)),
       sortOrder: Number.isFinite(item.sortOrder) ? item.sortOrder : index,
     });
   }
@@ -122,25 +131,40 @@ export async function finalizeCastingJobAction(id: string) {
   const inputIds = Array.from(
     new Set(preparedItems.map((item) => item.inputRawMaterialId)),
   );
-  const [inputMaterials, worker] = await Promise.all([
-    prisma.rawMaterial.findMany({ where: { id: { in: inputIds } }, select: { id: true } }),
-    prisma.worker.findFirst({
+  const [inputMaterials, worker, supplier] = await Promise.all([
+    prisma.rawMaterial.findMany({
+      where: { id: { in: inputIds }, status: "ACTIVE", deletedAt: null },
+      select: { id: true, unit: true, companyItemName: true },
+    }),
+    workerId ? prisma.worker.findFirst({
       where: { id: workerId, status: "ACTIVE", kind: "CASTING", deletedAt: null },
       select: { id: true, name: true },
-    }),
+    }) : null,
+    supplierId ? prisma.supplier.findFirst({
+      where: { id: supplierId, status: "ACTIVE", deletedAt: null },
+      select: { id: true, companyName: true },
+    }) : null,
   ]);
 
-  if (!worker) {
+  if (workerId && !worker) {
     return { ok: false as const, message: "Selected worker is not active or no longer exists." };
   }
 
-  const workerName = worker.name;
+  if (supplierId && !supplier) {
+    return { ok: false as const, message: "Selected supplier is not active or no longer exists." };
+  }
+  const recipientName = worker?.name ?? supplier!.companyName;
 
   if (inputMaterials.length !== inputIds.length) {
     return {
       ok: false as const,
-      message: "One or more input raw materials do not exist.",
+      message: "One or more input raw materials are inactive or no longer exist.",
     };
+  }
+  for (const material of inputMaterials) {
+    if (!/^(kgs?\.?|kilograms?)$/i.test(material.unit.trim())) {
+      return { ok: false as const, message: `${material.companyItemName} must be stocked in kg before issuing it by weight.` };
+    }
   }
 
   const stockBalances = await prisma.stockBalance.findMany({
@@ -159,7 +183,7 @@ export async function finalizeCastingJobAction(id: string) {
     const current = requestedWeightByRawMaterialId.get(item.inputRawMaterialId) ?? 0;
     requestedWeightByRawMaterialId.set(
       item.inputRawMaterialId,
-      current + item.issuedWeightKg,
+      toDecimal3(current + item.issuedWeightKg),
     );
   }
 
@@ -178,18 +202,6 @@ export async function finalizeCastingJobAction(id: string) {
   const issueDate = toDateOrNull(draft.header.issueDate) ?? new Date();
   const expectedReturnDate = toDateOrNull(draft.header.expectedReturnDate);
 
-  const supplierId = trimOrNull(draft.header.supplierId);
-  const supplier = supplierId
-    ? await prisma.supplier.findFirst({
-        where: { id: supplierId, deletedAt: null },
-        select: { id: true },
-      })
-    : null;
-
-  if (supplierId && !supplier) {
-    return { ok: false as const, message: "Selected supplier does not exist." };
-  }
-
   const totalIssuedQty = preparedItems.reduce((sum, item) => sum + item.issuedQty, 0);
   const totalIssuedWeightKg = Number(
     preparedItems.reduce((sum, item) => sum + item.issuedWeightKg, 0).toFixed(3),
@@ -205,8 +217,8 @@ export async function finalizeCastingJobAction(id: string) {
         data: {
           status: "IN_PROGRESS",
           workerType,
-          workerId: worker.id,
-          workerNameSnapshot: workerName,
+          workerId: worker?.id ?? null,
+          workerNameSnapshot: recipientName,
           supplierId: supplierId ?? null,
           issueDate,
           expectedReturnDate,
@@ -241,7 +253,7 @@ export async function finalizeCastingJobAction(id: string) {
             issuedQty: item.issuedQty,
             issuedWeightKg: item.issuedWeightKg,
             expectedOutputQty: null,
-            expectedOutputWeightKg: null,
+            expectedOutputWeightKg: item.expectedOutputWeightKg,
             receivedQty: 0,
             receivedWeightKg: 0,
             pendingWeightKg: item.issuedWeightKg,
@@ -257,7 +269,7 @@ export async function finalizeCastingJobAction(id: string) {
           referenceNo,
           qty: item.issuedWeightKg,
           movementDate: issueDate,
-          actorName: workerName,
+          actorName: recipientName,
           remarks: `Casting job issue (${item.inputTitle})`,
           createdById: session.user.id,
         });

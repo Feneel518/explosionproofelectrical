@@ -25,6 +25,7 @@ import PdfPreviewCard from "../../global/PDFPreviewCard";
 import WorkOrderCopyModal from "@/components/customerCopy/sales-order/WorkOrderCopyDialog";
 import PrintSalesOrderButton from "@/components/customerCopy/sales-order/PrintSalesOrderButton";
 import { formatFinancialDocumentNumber } from "@/lib/helpers/globalHelpers/financialYear";
+import { formatInvoiceNumber } from "@/lib/invoices/firm";
 import type { ClientSafe } from "@/lib/helpers/server/serializeForClient";
 import { getSalesOrderStatusBadge } from "@/lib/helpers/dashboard/sales/orderStatusBadge";
 
@@ -220,6 +221,9 @@ const SalesOrderDetailsPage: FC<SalesOrderDetailsPageProps> = ({ order }) => {
             </div>
             <p className="text-xs text-muted-foreground">
               Subtotal {formatCurrency(Number(order.subtotal))}
+              {Number(order.discountTotal) > 0
+                ? ` − Discount ${formatCurrency(Number(order.discountTotal))}`
+                : null}
             </p>
           </CardContent>
         </Card>
@@ -607,10 +611,7 @@ const SalesOrderDetailsPage: FC<SalesOrderDetailsPageProps> = ({ order }) => {
                     className="flex items-center justify-between gap-3 rounded-lg border p-3 hover:bg-muted/40">
                     <div className="min-w-0 space-y-1">
                       <div className="font-medium wrap-break-words">
-                        {formatFinancialDocumentNumber(
-                          invoice.invoiceFy,
-                          invoice.invoiceNo,
-                        )}
+                        {formatInvoiceNumber(invoice)}
                       </div>
                       <div className="text-xs text-muted-foreground">
                         {formatDate(invoice.createdAt)}

@@ -96,6 +96,18 @@ const data: { navMain: NavigationGroup[] } = {
       icon: Factory,
       items: [
         {
+          title: "Manufacturing workflow",
+          url: "/dashboard/manufacturing",
+        },
+        {
+          title: "Casting jobs",
+          url: "/dashboard/manufacturing/casting-jobs",
+        },
+        {
+          title: "Casting masters",
+          url: "/dashboard/casting-masters",
+        },
+        {
           title: "Production planning",
           url: "/dashboard/manufacturing/planning",
         },
@@ -150,8 +162,6 @@ const data: { navMain: NavigationGroup[] } = {
       icon: HardHat,
       items: [
         { title: "Workers", url: "/dashboard/casting-workers" },
-        { title: "Casting masters", url: "/dashboard/casting-masters" },
-        { title: "Casting jobs (IN / OUT)", url: "/dashboard/manufacturing/casting-jobs" },
         { title: "Material ledger", url: "/dashboard/manufacturing/worker-ledger" },
         { title: "Monthly payroll", url: "/dashboard/contractors/payouts?workforce=casting" },
       ],
@@ -242,7 +252,7 @@ export function AppSidebar({
       : url.includes("/purchase/grn") || url.includes("/material-issues") || url.includes("/inventory/") ? "inventory"
       : url.includes("/sales/") || url.includes("/inbox") || url.includes("/enquiries") || url.includes("/subscriptions") ? "sales"
       : url.includes("/purchase/") ? "purchase"
-      : url.includes("/manufacturing/") || url.includes("/casting-workers") || url.includes("/contractors/entries") || url.includes("/serial") ? "production"
+      : url.includes("/manufacturing") || url.includes("/casting-workers") || url.includes("/contractors/entries") || url.includes("/serial") ? "production"
       : url.includes("/website-analytics") ? "analytics" : url.includes("/blog") ? "content" : "master";
     return permissions.includes(`${area}.read`);
   };

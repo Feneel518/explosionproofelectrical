@@ -79,6 +79,7 @@ export async function getInvoiceByIdAction(invoiceId: string) {
       where: { id: invoiceId },
       select: {
         id: true,
+        firm: true,
         invoiceNo: true,
         invoiceFy: true,
         status: true,

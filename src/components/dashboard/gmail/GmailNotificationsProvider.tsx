@@ -20,11 +20,11 @@ export function GmailNotificationsProvider({ children, enabled = true }: { child
   const seen = useRef<Set<string> | null>(null);
   const mounted = useRef(false);
   const [cache] = useState(() => new MailCache());
-  const mailbox = useRef<string | null | undefined>(undefined);
+  const mailboxes = useRef<string | undefined>(undefined);
   const accept = useCallback((next: GmailInboxData) => {
-    const email = next.connection?.email ?? null;
-    if (mailbox.current !== undefined && mailbox.current !== email) cache.clear();
-    mailbox.current = email;
+    const connected = next.mailboxes.map(mailbox => mailbox.id).sort().join();
+    if (mailboxes.current !== undefined && mailboxes.current !== connected) cache.clear();
+    mailboxes.current = connected;
     setData(next);
     setError(next.syncError);
     setLoading(false);

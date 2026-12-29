@@ -13,6 +13,14 @@
    - Damaged and scrap material remain traceable but do not increase usable stock.
 8. Use adjustments only for physical-count differences, damage and corrections. A reason is mandatory.
 
+## Purchase receipts and casting jobs
+
+Open **Manufacturing → Manufacturing workflow** to reach the purchasing, casting, stock, and BOM pages available to your account.
+
+- On a finalized purchase order, choose **Create GRN** and record the actual weighed quantity. After a partial receipt, the PO shows the received and outstanding quantities. The next draft starts with the outstanding balance. **Continue GRN** reopens an existing draft.
+- For a supplier foundry or die holder, use **Manufacturing → Casting jobs**. Choose **Job Work**, select the supplier, and leave the payroll worker blank. Select a kilogram-stocked input and enter the weight issued. Enter the expected jalan percentage for each input when available.
+- For each casting receipt, enter the accepted pieces and their actual weight. Review any weight still outstanding before closing. Use **Close with jalan** only when all outstanding metal has been confirmed as casting loss. An open job can accept another partial receipt.
+
 GRNs dated before the configured go-live date are blocked from stock posting. Retain those documents as historical purchase records outside the live stock ledger so their quantities are not counted twice.
 
 Finalized inventory documents are generally locked. A finalized GRN can be edited from its detail page; saving the update replaces that GRN's ledger postings and recalculates the affected stock balances in one transaction. Use a return or adjustment when the correction represents a separate physical stock event.

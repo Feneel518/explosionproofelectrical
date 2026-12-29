@@ -22,6 +22,7 @@ export type CastingJobDraftData = {
     inputUnit?: string | null;
     issuedQty: number;
     issuedWeightKg: number;
+    expectedJalanPercent?: number | null;
     sortOrder: number;
   }>;
 };

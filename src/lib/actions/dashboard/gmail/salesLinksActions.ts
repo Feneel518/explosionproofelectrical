@@ -27,7 +27,7 @@ async function ownedNotification(userId: string, id: string) {
 export async function getGmailSalesLinksAction(id: string) {
   const { user } = await requirePermission("sales.read");
   const message = await ownedNotification(user.id, id);
-  const links = await prisma.gmailThreadLink.findMany({ where: { userId: user.id, threadId: message.threadId }, include: {
+  const links = await prisma.gmailThreadLink.findMany({ where: { connectionId: message.connectionId, threadId: message.threadId }, include: {
     quotation: { select: { id: true, quoteFy: true, quoteNo: true, clientName: true, status: true, deletedAt: true, nextFollowupAt: true, convertedToOrderAt: true } },
     salesOrder: { select: { id: true, orderFy: true, orderNo: true, clientName: true, status: true, deletedAt: true, poNumber: true, totalPendingQty: true, totalDispatchedQty: true } },
   }, orderBy: { createdAt: "asc" } });
@@ -93,7 +93,7 @@ export async function linkGmailSalesRecordAction(id: string, kind: RecordType, r
   recordType.parse(kind); z.string().uuid().parse(recordId);
   const record = kind === "QUOTATION" ? await prisma.quotation.findFirst({ where: { id: recordId, deletedAt: null }, select: { id: true } }) : await prisma.salesOrder.findFirst({ where: { id: recordId, deletedAt: null }, select: { id: true } });
   if (!record) throw new Error("Sales record not found.");
-  await prisma.$transaction((tx) => linkSalesConversation(tx, user.id, message.threadId, kind, recordId));
+  await prisma.$transaction((tx) => linkSalesConversation(tx, message, message.threadId, kind, recordId));
 }
 
 export async function unlinkGmailSalesRecordAction(linkId: string) {
@@ -106,11 +106,11 @@ export async function createSalesDraftFromGmailAction(id: string, kind: RecordTy
   const message = await ownedNotification(user.id, id);
   recordType.parse(kind);
   if (kind === "ORDER") {
-    const quotations = await prisma.gmailThreadLink.findMany({ where: { userId: user.id, threadId: message.threadId, quotation: { deletedAt: null, convertedToOrderAt: null, status: { in: ["READY", "SENT", "FOLLOWUP"] } } }, select: { quotationId: true } });
+    const quotations = await prisma.gmailThreadLink.findMany({ where: { connectionId: message.connectionId, threadId: message.threadId, quotation: { deletedAt: null, convertedToOrderAt: null, status: { in: ["READY", "SENT", "FOLLOWUP"] } } }, select: { quotationId: true } });
     if (quotations.length === 1 && quotations[0].quotationId) {
       const result = await createDraftSalesOrderAction(quotations[0].quotationId);
       if (!result.ok) throw new Error(result.message);
-      const prepared = await readyPreparation(prisma, user.id, message.threadId, kind);
+      const prepared = await readyPreparation(prisma, message.connectionId, message.threadId, kind);
       if (prepared) await setOrderReference(prisma, result.id, prepared, user.id);
       return { id: result.id, href: `/dashboard/sales/orders/${result.id}/edit`, reused: false };
     }
@@ -119,7 +119,7 @@ export async function createSalesDraftFromGmailAction(id: string, kind: RecordTy
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       return await prisma.$transaction(async tx => {
-        const prepared = await readyPreparation(tx, user.id, message.threadId, kind);
+        const prepared = await readyPreparation(tx, message.connectionId, message.threadId, kind);
         const buyer = prepared?.buyerName ? await findBuyer(tx, prepared.buyerName) : null;
         const draft = await createGmailSalesDraft(tx, user.id, message, kind, { buyer });
         if (prepared) await fillPreparedDraft(tx, kind, draft.id, prepared, user.id);

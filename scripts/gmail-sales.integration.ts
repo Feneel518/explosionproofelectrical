@@ -19,12 +19,13 @@ import { QuotationSchema } from "../src/lib/validators/dashboard/sales/quotation
 // Run against an already migrated database. Every test record and counter change
 // is rolled back; no real quotation or order remains after this check.
 async function main() {
-  const owner = await prisma.gmailConnection.findFirst({ select: { userId: true } });
+  const owner = await prisma.gmailConnection.findFirst({ select: { id: true, userId: true } });
   assert.ok(owner, "Connect a test mailbox before running this integration check.");
+  const mailbox = { userId: owner.userId, connectionId: owner.id };
   const rollback = new Error("ROLL_BACK_GMAIL_SALES_CHECK");
   await assert.rejects(prisma.$transaction(async tx => {
     const message = await tx.gmailNotification.create({ data: {
-      userId: owner.userId, messageId: `integration-${randomUUID()}`, threadId: `integration-${randomUUID()}`,
+      userId: owner.userId, connectionId: owner.id, messageId: `integration-${randomUUID()}`, threadId: `integration-${randomUUID()}`,
       subject: "Inquiry: test switches", sender: '"Test Buyer" <gmail-integration@example.invalid>',
       receivedAt: new Date(), bodyText: "Please quote 10 switches. Confirm the specification before finalizing.",
     } });
@@ -50,7 +51,7 @@ async function main() {
     const category = await tx.category.findFirstOrThrow({ select: { id: true } });
     const product = await tx.product.create({ data: { name: "PDF integration switch", slug: `pdf-check-${randomUUID()}`, categoryId: category.id, zones: [] } });
     const variant = await tx.productVariant.create({ data: { productId: product.id, variant: "Test switch", sku: `PDF-${randomUUID()}` } });
-    const reading = await tx.gmailPdfImport.create({ data: { userId: owner.userId, notificationId: message.id, threadId: message.threadId, messageId: message.messageId, partId: "1", filename: "test-order.pdf", status: "READY", result: {} } });
+    const reading = await tx.gmailPdfImport.create({ data: { userId: owner.userId, connectionId: owner.id, notificationId: message.id, threadId: message.threadId, messageId: message.messageId, partId: "1", filename: "test-order.pdf", status: "READY", result: {} } });
     const review: ReviewedOrderPdf = { reviewed: true, currency: "INR", poNumber: "TEST-PO-17", poDate: "2026-11-17", buyerName: "PDF buyer", items: [{ title: "Test switch", description: "PDF source specification", sku: variant.sku, typeNumber: null, quantity: 4, unit: "Nos", unitPrice: 1250, hsnCode: null, page: 1 }] };
     await assert.rejects(applyGmailPdfOrderDraft(tx, "another-user", reading.id, review), /not found/);
     const filled = await applyGmailPdfOrderDraft(tx, owner.userId, reading.id, review);
@@ -64,13 +65,13 @@ async function main() {
     assert.equal(draft.items[0].unitPrice, 1250);
     assert.equal(draft.items[0].variantId, variant.id);
     assert.equal(filledOrder.poNumber, "TEST-PO-17");
-    const nextPdf = await tx.gmailPdfImport.create({ data: { userId: owner.userId, notificationId: message.id, threadId: message.threadId, messageId: message.messageId, partId: "2", filename: "second-order.pdf", status: "READY", result: {} } });
+    const nextPdf = await tx.gmailPdfImport.create({ data: { userId: owner.userId, connectionId: owner.id, notificationId: message.id, threadId: message.threadId, messageId: message.messageId, partId: "2", filename: "second-order.pdf", status: "READY", result: {} } });
     const nextOrder = await applyGmailPdfOrderDraft(tx, owner.userId, nextPdf.id, { ...review, poNumber: "TEST-SECOND-PO" });
     assert.notEqual(nextOrder.id, filled.id, "An existing draft's items must not be overwritten.");
     assert.deepEqual((await tx.salesOrder.findUniqueOrThrow({ where: { id: filled.id } })).draftData, filledOrder.draftData);
     // An order received on a quotation's thread keeps both records connected, in either direction.
     const replyMessage = await tx.gmailNotification.create({ data: {
-      userId: owner.userId, messageId: `tracking-${randomUUID()}`, threadId: `tracking-${randomUUID()}`,
+      userId: owner.userId, connectionId: owner.id, messageId: `tracking-${randomUUID()}`, threadId: `tracking-${randomUUID()}`,
       subject: "RFQ: tracked quotation", sender: '"Test Buyer" <gmail-integration@example.invalid>', receivedAt: new Date(),
     } });
     const sourceQuote = await createGmailSalesDraft(tx, owner.userId, replyMessage, "QUOTATION");
@@ -84,16 +85,16 @@ async function main() {
     assert.equal((linkedOrder.draftData as { header: { quotationId: string } }).header.quotationId, sourceQuote.id);
     assert.equal((await tx.quotation.findUniqueOrThrow({ where: { id: sourceQuote.id } })).nextFollowupAt?.getTime(), followupAt.getTime(), "A draft must not clear follow-up reminders.");
     const nextThread = `tracking-${randomUUID()}`;
-    await linkSalesConversation(tx, owner.userId, nextThread, "ORDER", sourceOrder.id);
-    await linkSalesConversation(tx, owner.userId, nextThread, "ORDER", sourceOrder.id);
+    await linkSalesConversation(tx, mailbox, nextThread, "ORDER", sourceOrder.id);
+    await linkSalesConversation(tx, mailbox, nextThread, "ORDER", sourceOrder.id);
     assert.equal(await tx.gmailThreadLink.count({ where: { userId: owner.userId, threadId: nextThread } }), 2, "Order links also expose the source quotation, without duplicates.");
     const thirdThread = `tracking-${randomUUID()}`;
-    await linkSalesConversation(tx, owner.userId, thirdThread, "QUOTATION", sourceQuote.id);
+    await linkSalesConversation(tx, mailbox, thirdThread, "QUOTATION", sourceQuote.id);
     assert.equal(await tx.gmailThreadLink.count({ where: { userId: owner.userId, threadId: thirdThread, salesOrderId: sourceOrder.id } }), 1, "Quotation links also expose the related order.");
     await inheritQuotationConversations(tx, owner.userId, sourceQuote.id, sourceOrder.id);
     assert.equal(await tx.gmailThreadLink.count({ where: { userId: owner.userId, salesOrderId: sourceOrder.id } }), 3);
     assert.equal(await tx.gmailThreadLink.count({ where: { userId: "another-user", threadId: nextThread } }), 0);
-    const customerReply = await tx.gmailNotification.create({ data: { userId: owner.userId, threadId: nextThread, messageId: `reply-${randomUUID()}`, subject: "RFQ: customer confirmed order", sender: "gmail-integration@example.invalid", receivedAt: new Date() } });
+    const customerReply = await tx.gmailNotification.create({ data: { userId: owner.userId, connectionId: owner.id, threadId: nextThread, messageId: `reply-${randomUUID()}`, subject: "RFQ: customer confirmed order", sender: "gmail-integration@example.invalid", receivedAt: new Date() } });
     assert.equal(await tx.gmailThreadLink.count({ where: { userId: owner.userId, threadId: customerReply.threadId } }), 2, "Future replies inherit the same quotation/order history by thread.");
     const attentionBeforeSend = await getSalesAttention(tx, owner.userId);
     assert.ok(attentionBeforeSend.items.some(item => item.key === `ready:${sourceQuote.id}`));
@@ -131,12 +132,12 @@ async function main() {
     assert.equal(await tx.quotationFollowup.count({ where: { quotationId: sourceQuote.id } }), 2, "Do not schedule a reminder from a stale send.");
     assert.equal(await quotationStatusAfterOrderUnlink(tx, sourceQuote.id, null), "READY", "Unlinking an order must not mark an edited unsent quotation sent.");
     // Items prepared from an email fill an empty draft once, and only for the mailbox owner.
-    const enquiry = await tx.gmailNotification.create({ data: { userId: owner.userId, messageId: `prepared-${randomUUID()}`, threadId: `prepared-${randomUUID()}`, subject: "Enquiry: prepared items", sender: '"Test Buyer" <gmail-integration@example.invalid>', receivedAt: new Date() } });
+    const enquiry = await tx.gmailNotification.create({ data: { userId: owner.userId, connectionId: owner.id, messageId: `prepared-${randomUUID()}`, threadId: `prepared-${randomUUID()}`, subject: "Enquiry: prepared items", sender: '"Test Buyer" <gmail-integration@example.invalid>', receivedAt: new Date() } });
     const line = { title: "Test switch", description: "As per email", sku: null, typeNumber: null, hsnCode: null, quantity: 4, unit: "Nos", unitPrice: 1250, needsReview: false, source: "Email", variantId: variant.id, options: [] };
     const result = { poNumber: "TEST-PREPARED-PO", poDate: "2026-11-17", buyerName: "M/s Prepared Buyer Private Limited", currency: "INR", warnings: [], sources: ["Email"], items: [line, { ...line, title: "Unknown part", variantId: null, unitPrice: null }] };
-    for (const kind of ["QUOTATION", "ORDER"]) await tx.gmailDraftPreparation.create({ data: { userId: owner.userId, threadId: enquiry.threadId, kind, notificationId: enquiry.id, status: "READY", itemCount: 2, result } });
-    assert.equal(await readyPreparation(tx, "another-user", enquiry.threadId, "QUOTATION"), null);
-    const prepared = await readyPreparation(tx, owner.userId, enquiry.threadId, "QUOTATION");
+    for (const kind of ["QUOTATION", "ORDER"]) await tx.gmailDraftPreparation.create({ data: { userId: owner.userId, connectionId: owner.id, threadId: enquiry.threadId, kind, notificationId: enquiry.id, status: "READY", itemCount: 2, result } });
+    assert.equal(await readyPreparation(tx, "another-mailbox", enquiry.threadId, "QUOTATION"), null);
+    const prepared = await readyPreparation(tx, owner.id, enquiry.threadId, "QUOTATION");
     assert.ok(prepared);
     const customer = await tx.customer.create({ data: { companyName: "Prepared Buyer Pvt Ltd", addressLine1: "Test address", city: "Vadodara", state: "Gujarat", pincode: "390001", country: "India" } });
     assert.equal((await findBuyer(tx, prepared.buyerName!))?.id, customer.id);
@@ -147,7 +148,7 @@ async function main() {
     assert.equal(QuotationSchema.safeParse(quoteDraft).success, false, "A quotation without prices must not be ready to finalize.");
     assert.equal(QuotationSchema.safeParse({ header: { ...quoteDraft.header, nextFollowupAt: null }, items: quoteDraft.items.map(item => ({ ...item, unitPrice: "99.50" })) }).success, true);
     assert.equal(await fillPreparedDraft(tx, "QUOTATION", preparedQuote.id, prepared, owner.userId), false, "Entered items must not be replaced.");
-    const orderMail = await tx.gmailNotification.create({ data: { userId: owner.userId, messageId: `prepared-${randomUUID()}`, threadId: `prepared-${randomUUID()}`, subject: "Purchase order: prepared items", sender: enquiry.sender, receivedAt: new Date() } });
+    const orderMail = await tx.gmailNotification.create({ data: { userId: owner.userId, connectionId: owner.id, messageId: `prepared-${randomUUID()}`, threadId: `prepared-${randomUUID()}`, subject: "Purchase order: prepared items", sender: enquiry.sender, receivedAt: new Date() } });
     const preparedOrder = await createGmailSalesDraft(tx, owner.userId, orderMail, "ORDER", { buyer: customer });
     assert.equal(await fillPreparedDraft(tx, "ORDER", preparedOrder.id, prepared, owner.userId), true);
     const orderRow = await tx.salesOrder.findUniqueOrThrow({ where: { id: preparedOrder.id } });

@@ -124,7 +124,7 @@ export default function FrontendLayout({ children }: Readonly<LayoutProps>) {
     url: SITE_URL,
     potentialAction: {
       "@type": "SearchAction",
-      target: `${SITE_URL}/catalog?q={search_term_string}`,
+      target: `${SITE_URL}/search?q={search_term_string}`,
       "query-input": "required name=search_term_string",
     },
   };

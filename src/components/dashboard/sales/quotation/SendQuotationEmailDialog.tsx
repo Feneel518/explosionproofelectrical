@@ -46,7 +46,12 @@ export default function SendQuotationEmailDialog({ quotationId, quotationNumber,
   const [replyReady, setReplyReady] = useState(true);
   const requestVersion = useRef(0);
   const busy = useRef(false);
-  const connection = data?.connection;
+  const [mailboxId, setMailboxId] = useState("");
+  const mailboxes = data?.mailboxes ?? [];
+  // A reply leaves from the mailbox that received the enquiry; a new email from the chosen one.
+  const replyMailbox = replyId === "new" ? undefined : replyOptions.find(option => option.id === replyId)?.mailboxId;
+  const connection = replyMailbox ? mailboxes.find(mailbox => mailbox.id === replyMailbox)
+    : mailboxes.find(mailbox => mailbox.id === mailboxId) ?? mailboxes.find(mailbox => mailbox.canSend) ?? mailboxes[0];
   const canSend = !!data?.configured && !!connection?.canSend;
   const pdfUrl = `/api/quotations/${encodeURIComponent(quotationId)}/pdf?version=${encodeURIComponent(updatedAt)}`;
   const gmailSentUrl = `https://mail.google.com/mail/u/?authuser=${encodeURIComponent(connection?.email ?? "")}#sent`;
@@ -117,7 +122,7 @@ export default function SendQuotationEmailDialog({ quotationId, quotationNumber,
         setAttempted(true);
         startTransition(async () => {
           try {
-            const result = await sendQuotationEmailAction({ quotationId, expectedUpdatedAt: updatedAt, requestId,
+            const result = await sendQuotationEmailAction({ quotationId, mailboxId: connection?.id, expectedUpdatedAt: updatedAt, requestId,
               recipient: recipient.trim(), subject: subject.trim(), message: message.trim(), replyNotificationId: replyId === "new" ? null : replyId, followupAt });
             if (!result.ok) { setError(result.message); return; }
             toast.success(result.message);
@@ -129,20 +134,27 @@ export default function SendQuotationEmailDialog({ quotationId, quotationNumber,
         });
       }}>
         {loading ? <p role="status" className="text-sm text-muted-foreground">Checking your Gmail connection…</p>
-          : canSend ? <p className="break-all text-sm text-muted-foreground">From: {connection?.email}</p>
+          : canSend ? (mailboxes.length === 1 || replyId !== "new") && <p className="break-all text-sm text-muted-foreground">From: {connection?.email}</p>
           : <p role="status" className="text-sm text-muted-foreground">{data?.configured ? <>
             {connection ? "This mailbox needs permission to send quotations." : "Connect a Gmail mailbox to send quotations."}{" "}
-            <a className="underline underline-offset-4" href="/api/gmail/connect">{connection ? "Reconnect Gmail" : "Connect Gmail"}</a>{" "}
+            <a className="underline underline-offset-4" href={connection ? `/api/gmail/connect?mailbox=${connection.id}` : "/api/gmail/connect"}>{connection ? "Reconnect Gmail" : "Connect Gmail"}</a>{" "}
             and allow sending when Google asks.
           </> : "Gmail setup must be completed on the server before you can send."}</p>}
         <FieldGroup>
+          {mailboxes.length > 1 && replyId === "new" && <Field>
+            <FieldLabel htmlFor={`${id}-from`}>From</FieldLabel>
+            <Select value={connection?.id} onValueChange={setMailboxId} disabled={pending || attempted}>
+              <SelectTrigger id={`${id}-from`}><SelectValue /></SelectTrigger>
+              <SelectContent><SelectGroup>{mailboxes.map(mailbox => <SelectItem key={mailbox.id} value={mailbox.id}>{mailbox.email}</SelectItem>)}</SelectGroup></SelectContent>
+            </Select>
+          </Field>}
           <Field>
             <FieldLabel htmlFor={`${id}-conversation`}>Conversation</FieldLabel>
             <Select value={replyId} onValueChange={(value) => { void selectConversation(value); }} disabled={pending || attempted || replyLoading}>
               <SelectTrigger id={`${id}-conversation`}><SelectValue /></SelectTrigger>
               <SelectContent><SelectGroup>
                 <SelectItem value="new">Send a new email</SelectItem>
-                {replyOptions.map((option) => <SelectItem key={option.id} value={option.id}>{option.linked ? "Linked: " : "Reply: "}{option.subject} · {new Date(option.receivedAt).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" })}</SelectItem>)}
+                {replyOptions.map((option) => <SelectItem key={option.id} value={option.id}>{option.linked ? "Linked: " : "Reply: "}{option.subject} · {new Date(option.receivedAt).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" })}{mailboxes.length > 1 ? ` · to ${option.mailbox}` : ""}</SelectItem>)}
               </SelectGroup></SelectContent>
             </Select>
             <FieldDescription>{replyLoading ? "Loading conversation details…" : replyId !== "new" ? "The PDF will be sent as a reply in this conversation. The original subject and reply address are preserved." : replyOptions.length ? "Choose the customer's original conversation above to reply in the same thread." : "To reply to an original email, link it to this quotation from the Gmail sales inbox."}</FieldDescription>

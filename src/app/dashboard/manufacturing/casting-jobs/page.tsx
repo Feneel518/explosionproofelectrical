@@ -64,7 +64,7 @@ const Page: FC<PageProps> = async ({ searchParams }) => {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Casting Jobs</h1>
         <p className="text-sm text-muted-foreground">
-          Track aluminum issue to workers and casting receipt by quantity and weight.
+          Issue metal to casting workers, foundries, or die holders and receive castings by quantity and weight.
         </p>
       </div>
 

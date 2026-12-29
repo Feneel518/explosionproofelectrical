@@ -187,7 +187,7 @@ enum TransportationPayment {
 //enums
 
 model User {
-  gmailConnection GmailConnection?
+  gmailConnections GmailConnection[]
   quotationEmails QuotationEmailDelivery[]
   id        String   @id @default(uuid())
   createdAt DateTime @default(now())
@@ -255,7 +255,9 @@ model User {
 }
 
 model GmailConnection {
-  userId                String @id
+  // One row per connected mailbox. A user can connect several.
+  id                    String @id @default(uuid())
+  userId                String
   user                  User @relation(fields: [userId], references: [id], onDelete: Cascade)
   email                 String
   encryptedRefreshToken String
@@ -274,13 +276,15 @@ model GmailConnection {
   autoPrepareDrafts     Boolean?
   draftPreparations     GmailDraftPreparation[]
 
+  @@unique([userId, email])
   @@map("gmail_connections")
 }
 
 model GmailNotification {
   id         String @id @default(uuid())
   userId     String
-  connection GmailConnection @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  connectionId String
+  connection GmailConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
   messageId  String
   threadId   String
   subject    String
@@ -302,8 +306,9 @@ model GmailNotification {
   customerId String?
   customer   Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
 
-  @@unique([userId, messageId])
+  @@unique([connectionId, messageId])
   @@index([userId, receivedAt])
+  @@index([connectionId, receivedAt])
   @@index([userId, readAt])
   @@index([userId, threadId])
   @@index([userId, category, receivedAt])
@@ -319,18 +324,20 @@ enum GmailLeadStatus {
 model GmailConversationCache {
   id String @id @default(uuid())
   userId String
-  connection GmailConnection @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  connectionId String
+  connection GmailConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
   threadId String
   content Json
   fetchedAt DateTime @default(now())
-  @@unique([userId, threadId])
+  @@unique([connectionId, threadId])
   @@map("gmail_conversation_caches")
 }
 
 model GmailPdfImport {
   id String @id @default(uuid())
   userId String
-  connection GmailConnection @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  connectionId String
+  connection GmailConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
   notificationId String
   notification GmailNotification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
   messageId String
@@ -345,7 +352,7 @@ model GmailPdfImport {
   order SalesOrder? @relation(fields: [orderId], references: [id], onDelete: SetNull)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
-  @@unique([userId, messageId, partId])
+  @@unique([connectionId, messageId, partId])
   @@index([userId, createdAt])
   @@map("gmail_pdf_imports")
 }
@@ -354,7 +361,8 @@ model GmailPdfImport {
 model GmailDraftPreparation {
   id String @id @default(uuid())
   userId String
-  connection GmailConnection @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  connectionId String
+  connection GmailConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
   threadId String
   kind String
   notificationId String
@@ -367,14 +375,15 @@ model GmailDraftPreparation {
   leaseUntil DateTime?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
-  @@unique([userId, threadId, kind])
+  @@unique([connectionId, threadId, kind])
   @@map("gmail_draft_preparations")
 }
 
 model GmailThreadLink {
   id           String @id @default(uuid())
   userId       String
-  connection   GmailConnection @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  connectionId String
+  connection   GmailConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
   threadId     String
   quotationId  String?
   quotation    Quotation? @relation(fields: [quotationId], references: [id], onDelete: Cascade)
@@ -382,8 +391,8 @@ model GmailThreadLink {
   salesOrder   SalesOrder? @relation(fields: [salesOrderId], references: [id], onDelete: Cascade)
   createdAt    DateTime @default(now())
 
-  @@unique([userId, threadId, quotationId])
-  @@unique([userId, threadId, salesOrderId])
+  @@unique([connectionId, threadId, quotationId])
+  @@unique([connectionId, threadId, salesOrderId])
   @@index([userId, threadId])
   @@map("gmail_thread_links")
 }
@@ -1591,11 +1600,18 @@ enum InvoiceStatus {
   CANCELLED
 }
 
+enum InvoiceFirm {
+  EXPLOSION_PROOF
+  EXPROOF
+}
+
 model Invoice {
   id        String   @id @default(uuid())
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  // Each firm has its own number series per financial year.
+  firm      InvoiceFirm @default(EXPLOSION_PROOF)
   invoiceNo Int
   invoiceFy String
 
@@ -1656,7 +1672,7 @@ model Invoice {
   items    InvoiceItem[]
   packages InvoicePackage[]
 
-  @@unique([invoiceFy, invoiceNo])
+  @@unique([firm, invoiceFy, invoiceNo])
   @@index([salesOrderId])
   @@index([customerId])
   @@index([invoiceDate])
@@ -2884,6 +2900,11 @@ model SubmissionLimit {
   @@map("submission_limits")
 }
 
+model WebsiteSearchEmbedding {
+  fingerprint String @id
+  embedding Unsupported("vector(1536)")
+  @@map("website_search_embeddings")
+}
 
 model WebsiteEnquiry {
   id String @id @default(uuid())

@@ -100,7 +100,7 @@ const notificationId = 'e72271b3-935a-4f5b-83bb-81177ba65ebd';
 const recordId = 'e72271b3-935a-4f5b-83bb-81177ba65ebc';
 function actionFixture({ found = true, denied = false, pdfBytes, failedGmail = false } = {}) {
   const calls = [];
-  const alert = { messageId: 'private-message', threadId: 'private-thread', subject: 'PO 4500012345', sender: 'Harman Finochem', bodyText: null, connection: { encryptedRefreshToken: 'encrypted' } };
+  const alert = { messageId: 'private-message', threadId: 'private-thread', connectionId: 'mailbox', subject: 'PO 4500012345', sender: 'Harman Finochem', bodyText: null, connection: { encryptedRefreshToken: 'encrypted' } };
   const lookup = async query => { calls.push(['lookup', query]); return found ? alert : null; };
   const actions = load('src/lib/actions/dashboard/gmail/suggestionActions', {
     '@/lib/check/permissions': { requirePermission: async permission => { calls.push(['permission', permission]); if (denied) throw new Error('Denied'); return { user: { id: 'owner' } }; } },
@@ -155,7 +155,7 @@ test('linking requires write access and uses the owned conversation and validate
   const { actions, calls } = actionFixture();
   await actions.linkGmailSalesSuggestionAction(notificationId, 'ORDER', recordId);
   assert.deepEqual(calls[0], ['permission', 'sales.write']);
-  assert.deepEqual(calls.at(-1), ['link', 'owner', 'private-thread', 'ORDER', recordId]);
+  assert.deepEqual(calls.at(-1), ['link', { userId: 'owner', connectionId: 'mailbox' }, 'private-thread', 'ORDER', recordId]);
   await assert.rejects(actions.linkGmailSalesSuggestionAction(notificationId, 'INVALID', recordId));
 });
 

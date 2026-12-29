@@ -40,8 +40,8 @@ test('a failed token exchange is not remembered', async t => {
 const id = '11111111-1111-4111-8111-111111111111';
 function conversations({ cache = null, readAt = null, contentIndexedAt = new Date(), live } = {}) {
   const calls = { gmail: 0, writes: [] };
-  const notification = { id, userId: 'owner', messageId: 'm1', threadId: 't1', subject: 'RFQ', sender: 'a@b.in', receivedAt: new Date(), snippet: 's', bodyText: 'Imported text', hasAttachments: true, contentIndexedAt, readAt, starred: false, status: 'NEW', internalNote: null };
-  const gmailConnection = { findUniqueOrThrow: async () => ({ email: 'me@x.in', connectedAt: new Date(0) }), count: async () => 1 };
+  const notification = { id, userId: 'owner', connectionId: 'mailbox', connection: { email: 'me@x.in', connectedAt: new Date(0) }, messageId: 'm1', threadId: 't1', subject: 'RFQ', sender: 'a@b.in', receivedAt: new Date(), snippet: 's', bodyText: 'Imported text', hasAttachments: true, contentIndexedAt, readAt, starred: false, status: 'NEW', internalNote: null };
+  const gmailConnection = { count: async () => 1 };
   const gmailConversationCache = { findUnique: async () => cache, upsert: async args => calls.writes.push(['cache', args.create.content]) };
   const GmailApiError = class extends Error { constructor(status) { super('x'); this.status = status; } };
   const actions = load('src/lib/actions/dashboard/gmail/messageActions', {

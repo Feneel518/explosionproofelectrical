@@ -17,6 +17,7 @@ export const FRONTEND_NAV_LINKS = [
   { id: 3, name: "CATALOG", link: "/catalog" },
   { id: 4, name: "OUR STORY", link: "/about-us" },
   { id: 5, name: "CONTACT", link: "/contact-us" },
+  { id: 6, name: "SEARCH", link: "/search" },
 ];
 const NavbarLinks: FC<NavbarLinksProps> = ({
   orientation = "horizontal",

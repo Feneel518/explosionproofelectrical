@@ -6,7 +6,7 @@ import SerialGenerator from "@/components/dashboard/serial/SerialGenerator";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { formatFinancialDocumentNumber } from "@/lib/helpers/globalHelpers/financialYear";
+import { formatInvoiceNumber } from "@/lib/invoices/firm";
 import { hasPermission } from "@/lib/check/permissionPolicy";
 import { prisma } from "@/lib/prisma/db";
 import { catalogProductName } from "@/lib/products/catalogNames";
@@ -87,6 +87,7 @@ export default async function SerialPage({ searchParams }: SerialPageProps) {
             invoice: {
               select: {
                 id: true,
+                firm: true,
                 invoiceNo: true,
                 invoiceFy: true,
                 clientNameSnapshot: true,
@@ -152,7 +153,7 @@ export default async function SerialPage({ searchParams }: SerialPageProps) {
                     <td className="py-3 pr-4 font-mono font-medium"><Link className="text-primary underline-offset-4 hover:underline" href={`/dashboard/serial/${serial.id}`}>{serial.serialNumber}</Link></td>
                     <td className="py-3 pr-4">{serial.productNameSnapshot || serial.product.name}</td>
                     <td className="py-3 pr-4"><Badge variant={serial.status === "AVAILABLE" ? "secondary" : serial.status === "VOID" ? "destructive" : "default"}>{serial.status}</Badge></td>
-                    <td className="py-3 pr-4">{invoice ? <Button asChild variant="link" className="h-auto p-0"><Link href={`/dashboard/sales/invoices/${invoice.id}`}>{formatFinancialDocumentNumber(invoice.invoiceFy, invoice.invoiceNo)}</Link></Button> : "—"}</td>
+                    <td className="py-3 pr-4">{invoice ? <Button asChild variant="link" className="h-auto p-0"><Link href={`/dashboard/sales/invoices/${invoice.id}`}>{formatInvoiceNumber(invoice)}</Link></Button> : "—"}</td>
                     <td className="py-3">{invoice?.customer?.companyName ?? invoice?.clientNameSnapshot ?? "—"}</td>
                   </tr>
                 );

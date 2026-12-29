@@ -2,6 +2,7 @@ import {
   getFinancialYearLabelFromStartYear,
   getFinancialYearStartYear,
 } from "@/lib/helpers/globalHelpers/financialYear";
+import { INVOICE_FIRMS } from "@/lib/invoices/firm";
 import {
   createSearchParamsCache,
   parseAsInteger,
@@ -10,6 +11,8 @@ import {
 } from "nuqs/server";
 
 export const INVOICE_STATUSES = ["ALL", "DRAFT", "FINALIZED", "CANCELLED"];
+
+export const INVOICE_FIRM_FILTERS = ["ALL", ...INVOICE_FIRMS];
 
 export const INVOICE_SORTS = [
   "createdAt",
@@ -23,6 +26,7 @@ export const INVOICE_SORTS = [
 export const invoiceParsers = {
   q: parseAsString.withDefault(""),
   status: parseAsStringEnum(INVOICE_STATUSES).withDefault("ALL"),
+  firm: parseAsStringEnum(INVOICE_FIRM_FILTERS).withDefault("ALL"),
   fy: parseAsString.withDefault(
     getFinancialYearLabelFromStartYear(getFinancialYearStartYear()),
   ),

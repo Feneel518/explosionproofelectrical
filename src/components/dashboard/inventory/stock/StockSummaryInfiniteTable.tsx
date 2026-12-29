@@ -28,7 +28,7 @@ type StockSummaryInfiniteTableProps = {
 };
 
 function formatNumber(value: number) {
-  return new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 }).format(
+  return new Intl.NumberFormat("en-IN", { maximumFractionDigits: 3 }).format(
     Number(value || 0),
   );
 }

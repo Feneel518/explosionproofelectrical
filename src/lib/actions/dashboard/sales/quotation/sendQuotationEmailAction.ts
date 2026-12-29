@@ -21,10 +21,15 @@ export async function sendQuotationEmailAction(input: unknown): Promise<Delivery
   if (!parsed.success) return { ok: false, message: parsed.error.issues.some((issue) => issue.path[0] === "followupAt") ? "Choose a future follow-up date." : "Enter a valid recipient, subject and message, then try again." };
   const data = parsed.data;
   try {
-    const [result, connection] = await Promise.all([
+    const [result, replyTo] = await Promise.all([
       getQuotationByIdAction(data.quotationId),
-      prisma.gmailConnection.findUnique({ where: { userId: user.id } }),
+      data.replyNotificationId ? prisma.gmailNotification.findFirst({ where: { id: data.replyNotificationId, userId: user.id }, select: { messageId: true, threadId: true, connectionId: true } }) : null,
     ]);
+    // A reply leaves from the mailbox that received the enquiry; a new email from the chosen one.
+    const mailboxId = replyTo?.connectionId ?? data.mailboxId;
+    const mailboxes = await prisma.gmailConnection.findMany({ where: { userId: user.id, ...(mailboxId ? { id: mailboxId } : {}) }, take: 2 });
+    if (mailboxes.length > 1) return { ok: false, message: "Choose which mailbox to send this quotation from." };
+    const connection = mailboxes[0];
     if (!result.ok || result.quotation.deletedAt) return { ok: false, message: "Quotation not found." };
     const quotation = result.quotation;
     if (["DRAFT", "CANCELLED"].includes(quotation.status)) return { ok: false, message: "Finalize an active quotation before sending it." };
@@ -35,10 +40,9 @@ export async function sendQuotationEmailAction(input: unknown): Promise<Delivery
       try {
         const options = await getQuotationReplyOptionsAction(quotation.id);
         if (!options.some((option) => option.id === data.replyNotificationId)) return { ok: false, message: "Select a conversation belonging to this customer or linked quotation." };
-        const notification = await prisma.gmailNotification.findFirst({ where: { id: data.replyNotificationId, userId: user.id }, select: { messageId: true, threadId: true } });
-        if (!notification) return { ok: false, message: "The original conversation is no longer available." };
+        if (!replyTo) return { ok: false, message: "The original conversation is no longer available." };
         const tokens = await exchangeGmailToken({ grant_type: "refresh_token", refresh_token: decryptGmailSecret(connection.encryptedRefreshToken) });
-        reply = await getQuotationReply(tokens.access_token, notification.messageId, notification.threadId);
+        reply = await getQuotationReply(tokens.access_token, replyTo.messageId, replyTo.threadId);
         if (reply.recipient.toLowerCase() !== data.recipient.toLowerCase() || reply.subject !== data.subject) return { ok: false, message: "The original email's reply address or subject changed. Select the conversation again before sending." };
       } catch (error) {
         return { ok: false, message: error instanceof GmailApiError ? error.message : "Could not prepare the original conversation. Select it again or send a new email." };
@@ -55,7 +59,7 @@ export async function sendQuotationEmailAction(input: unknown): Promise<Delivery
         if (created.count) return "NEW";
         const previous = await prisma.quotationEmailDelivery.findUnique({ where: { id: data.requestId } });
         if (!previous || previous.userId !== user.id || previous.quotationId !== quotation.id
-          || previous.recipient !== data.recipient || previous.subject !== data.subject) throw new Error("Invalid send request.");
+          || previous.sender !== connection.email || previous.recipient !== data.recipient || previous.subject !== data.subject) throw new Error("Invalid send request.");
         if (previous.status === "SENT" || previous.status === "FAILED" || previous.status === "UNKNOWN") return previous.status;
         return "PENDING";
       },
@@ -69,7 +73,7 @@ export async function sendQuotationEmailAction(input: unknown): Promise<Delivery
           message: data.message, filename: quotationPdfFilename(quotation), pdf, reply });
         // A disconnect, mailbox switch, edit or deletion during PDF generation invalidates this request.
         const [currentConnection, currentQuotation] = await Promise.all([
-          prisma.gmailConnection.findUnique({ where: { userId: user.id }, select: { connectedAt: true, grantedScopes: true } }),
+          prisma.gmailConnection.findUnique({ where: { id: connection.id }, select: { connectedAt: true, grantedScopes: true } }),
           prisma.quotation.findUnique({ where: { id: quotation.id }, select: { updatedAt: true, deletedAt: true, status: true } }),
         ]);
         if (!currentConnection || currentConnection.connectedAt.getTime() !== connection.connectedAt.getTime()
@@ -87,8 +91,8 @@ export async function sendQuotationEmailAction(input: unknown): Promise<Delivery
         await prisma.$transaction(async (tx) => {
           const recorded = await recordQuotationDelivery(tx, { requestId: data.requestId, quotationId: quotation.id, userId: user.id,
             expectedUpdatedAt: quotation.updatedAt, status, messageId, followupAt: data.followupAt ? new Date(data.followupAt) : null });
-          if (status === "SENT" && sentThreadId) await linkSalesConversation(tx, user.id, sentThreadId, "QUOTATION", quotation.id);
-          if (status === "SENT" && sentThreadId) await tx.gmailNotification.updateMany({ where: { userId: user.id, threadId: sentThreadId, status: "NEW" }, data: { status: "IN_PROGRESS" } });
+          if (status === "SENT" && sentThreadId) await linkSalesConversation(tx, { userId: user.id, connectionId: connection.id }, sentThreadId, "QUOTATION", quotation.id);
+          if (status === "SENT" && sentThreadId) await tx.gmailNotification.updateMany({ where: { connectionId: connection.id, threadId: sentThreadId, status: "NEW" }, data: { status: "IN_PROGRESS" } });
           return recorded;
         }).then((recorded) => { followupScheduled = recorded.followupScheduled; });
       },

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 import { ChevronDown, Forward, Maximize2, Minimize2, Minus, MoreHorizontal, Paperclip, Reply, ReplyAll, Trash2, X } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -8,9 +8,12 @@ import { defaultQuotationMessage } from "@/lib/quotations/emailMessage";
 import { cn } from "@/lib/utils";
 import { addressesIn, gmailIconButton, gmailMenu, validAddress } from "./gmailUi";
 import { fileSize } from "./GmailInboxControls";
+import type { GmailMailbox } from "@/lib/actions/dashboard/gmail/inboxActions";
 
 export type ComposeMode = "NEW" | "REPLY" | "REPLY_ALL" | "FORWARD";
 export type ComposeDraft = {
+  /** The mailbox this is sent from. */
+  mailboxId?: string;
   key: string; mode: ComposeMode; notificationId?: string; messageId?: string;
   to: string[]; cc: string[]; bcc: string[]; subject: string; body: string;
   quote: { attribution: string; text: string } | null;
@@ -42,7 +45,7 @@ export function sendWithUndo(draft: ComposeDraft, callbacks: { onSent?: (result:
     try {
       const form = new FormData();
       form.set("payload", JSON.stringify({
-        mode: draft.mode, notificationId: draft.notificationId, messageId: draft.messageId, to: draft.to, cc: draft.cc, bcc: draft.bcc,
+        mode: draft.mode, mailboxId: draft.mailboxId, notificationId: draft.notificationId, messageId: draft.messageId, to: draft.to, cc: draft.cc, bcc: draft.bcc,
         subject: draft.subject, body: draft.body, quote: draft.quote, forwardAttachments: draft.mode === "FORWARD" && draft.includeForwardFiles && draft.forwardFiles > 0,
       }));
       for (const file of draft.files) form.append("files", file);
@@ -97,14 +100,15 @@ function RecipientField({ label, values, onChange, autoFocus, trailing }: { labe
 const modeIcon = { NEW: Reply, REPLY: Reply, REPLY_ALL: ReplyAll, FORWARD: Forward } as const;
 const modeLabel = { NEW: "New message", REPLY: "Reply", REPLY_ALL: "Reply all", FORWARD: "Forward" } as const;
 
-export function GmailComposer({ draft, canSend, mailbox, variant, onSend, onDiscard, onModeChange, onDirty }: {
-  draft: ComposeDraft; canSend: boolean; mailbox: string; variant: "inline" | "window";
+export function GmailComposer({ draft, mailboxes, variant, onSend, onDiscard, onModeChange, onDirty }: {
+  draft: ComposeDraft; mailboxes: GmailMailbox[]; variant: "inline" | "window";
   onSend: (draft: ComposeDraft) => void; onDiscard: () => void; onModeChange?: (mode: Exclude<ComposeMode, "NEW">, draft: ComposeDraft) => void; onDirty?: (draft: ComposeDraft) => void;
 }) {
   const [state, setState] = useState(draft);
   const [showCc, setShowCc] = useState(draft.cc.length > 0);
   const [showBcc, setShowBcc] = useState(draft.bcc.length > 0);
   const [showQuote, setShowQuote] = useState(draft.mode === "FORWARD");
+  const fromId = useId();
   const files = useRef<HTMLInputElement>(null);
   const body = useRef<HTMLTextAreaElement>(null);
   const dirty = useRef(onDirty);
@@ -116,17 +120,19 @@ export function GmailComposer({ draft, canSend, mailbox, variant, onSend, onDisc
     body.current?.focus(); body.current?.setSelectionRange(0, 0);
   }, [draft]);
   const patch = (value: Partial<ComposeDraft>) => setState(previous => ({ ...previous, ...value }));
+  const sender = mailboxes.find(mailbox => mailbox.id === state.mailboxId) ?? (state.mode === "NEW" ? mailboxes[0] : undefined);
+  const canSend = !!sender?.canSend;
   const isReply = state.mode === "REPLY" || state.mode === "REPLY_ALL";
 
   const send = () => {
-    if (!canSend) { toast.error("Reconnect Gmail from mailbox settings and allow sending first."); return; }
+    if (!canSend) { toast.error(sender ? `Reconnect ${sender.email} from mailbox settings and allow sending first.` : "Connect Gmail before sending email."); return; }
     const all = [...state.to, ...state.cc, ...state.bcc];
     if (!all.length) { toast.error("Please specify at least one recipient."); return; }
     const invalid = all.find(address => !validAddress(address));
     if (invalid) { toast.error(`The address "${invalid}" was not recognised. Please make sure that all addresses are properly formed.`); return; }
     if (!state.subject.trim() && !state.body.trim() && !window.confirm("Send this message without a subject or text in the body?")) return;
     if (state.subject.trim() === "" && state.body.trim() && !window.confirm("Send this message without a subject?")) return;
-    onSend(state);
+    onSend({ ...state, mailboxId: sender?.id });
   };
   const attach = (list: FileList | null) => {
     if (!list?.length) return;
@@ -140,6 +146,12 @@ export function GmailComposer({ draft, canSend, mailbox, variant, onSend, onDisc
   return <form className={cn("flex min-h-0 flex-col", variant === "window" && "flex-1")} onSubmit={event => { event.preventDefault(); send(); }}
     onKeyDown={event => { if ((event.ctrlKey || event.metaKey) && event.key === "Enter") { event.preventDefault(); send(); } }}>
     <div className="px-4">
+      {mailboxes.length > 1 && <div className="flex min-h-10 items-center gap-2 border-b border-(--gm-border) py-1 text-sm">
+        <label htmlFor={fromId} className="shrink-0 text-(--gm-muted)">From</label>
+        {state.mode === "NEW" ? <select id={fromId} value={sender?.id ?? ""} onChange={event => patch({ mailboxId: event.target.value })} className="h-7 min-w-0 flex-1 cursor-pointer truncate bg-(--gm-surface) text-(--gm-text) outline-none focus-visible:ring-2 focus-visible:ring-(--gm-primary)">
+          {mailboxes.map(mailbox => <option key={mailbox.id} value={mailbox.id}>{mailbox.email}</option>)}
+        </select> : <output id={fromId} className="min-w-0 flex-1 truncate">{sender?.email}</output>}
+      </div>}
       {variant === "inline" && onModeChange ? <div className="flex items-center gap-2 pt-2">
         <DropdownMenu><DropdownMenuTrigger asChild><button type="button" aria-label="Type of response" className="inline-flex h-8 items-center gap-0.5 rounded px-1 text-(--gm-muted) hover:bg-(--gm-text)/5"><ModeIcon className="size-[18px]" /><ChevronDown className="size-3.5" /></button></DropdownMenuTrigger>
           <DropdownMenuContent align="start" className={gmailMenu}><DropdownMenuGroup>
@@ -172,10 +184,10 @@ export function GmailComposer({ draft, canSend, mailbox, variant, onSend, onDisc
       <button type="submit" className="mr-2 inline-flex h-9 items-center rounded-full bg-(--gm-primary) px-6 text-sm font-medium text-(--gm-on-primary) shadow-sm transition-shadow hover:shadow-[0_1px_3px_1px_rgba(0,0,0,.15),0_1px_2px_rgba(0,0,0,.3)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--gm-primary) focus-visible:ring-offset-2">Send</button>
       <button type="button" className={cn(gmailIconButton, "size-9")} aria-label="Attach files" title="Attach files" onClick={() => files.current?.click()}><Paperclip /></button>
       <input ref={files} type="file" multiple hidden onChange={event => { attach(event.target.files); event.target.value = ""; }} />
-      {!canSend && <p className="min-w-0 flex-1 truncate text-xs text-[#b3261e]" role="status">Sending isn’t allowed yet. <a className="underline" href="/api/gmail/connect">Reconnect Gmail</a></p>}
+      {!canSend && <p className="min-w-0 flex-1 truncate text-xs text-[#b3261e]" role="status">Sending isn’t allowed yet. <a className="underline" href={sender ? `/api/gmail/connect?mailbox=${sender.id}` : "/api/gmail/connect"}>Reconnect Gmail</a></p>}
       <button type="button" className={cn(gmailIconButton, "ml-auto size-9")} aria-label="Discard draft" title="Discard draft" onClick={onDiscard}><Trash2 /></button>
     </div>
-    <span className="sr-only">Sending from {mailbox}</span>
+    <span className="sr-only">Sending from {sender?.email}</span>
   </form>;
 }
 
@@ -187,7 +199,7 @@ function CcToggles({ showCc, showBcc, onCc, onBcc }: { showCc: boolean; showBcc:
 }
 
 /** Floating "New Message" window docked at the bottom right, like Gmail. */
-export function ComposeWindow({ draft, canSend, mailbox, onSend, onClose }: { draft: ComposeDraft; canSend: boolean; mailbox: string; onSend: (draft: ComposeDraft) => void; onClose: () => void }) {
+export function ComposeWindow({ draft, mailboxes, onSend, onClose }: { draft: ComposeDraft; mailboxes: GmailMailbox[]; onSend: (draft: ComposeDraft) => void; onClose: () => void }) {
   const [minimized, setMinimized] = useState(false);
   const [maximized, setMaximized] = useState(false);
   const latest = useRef(draft);
@@ -210,7 +222,7 @@ export function ComposeWindow({ draft, canSend, mailbox, onSend, onClose }: { dr
         <button type="button" className="rounded p-1 text-(--gm-muted) hover:bg-(--gm-text)/10" aria-label="Close" onClick={event => { event.stopPropagation(); close(); }}><X className="size-4" /></button>
       </header>
       <div className={cn("flex min-h-0 flex-1 flex-col", minimized && "hidden")}>
-        <GmailComposer draft={draft} canSend={canSend} mailbox={mailbox} variant="window" onSend={onSend} onDiscard={onClose}
+        <GmailComposer draft={draft} mailboxes={mailboxes} variant="window" onSend={onSend} onDiscard={onClose}
           onDirty={value => { latest.current = value; setHeading(value.subject.trim() || "New Message"); }} />
       </div>
     </section>

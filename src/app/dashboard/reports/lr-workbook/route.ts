@@ -4,6 +4,7 @@ import { utils, write } from "xlsx";
 
 import { requireAuth } from "@/lib/check/requireAuth";
 import { formatFinancialDocumentNumber } from "@/lib/helpers/globalHelpers/financialYear";
+import { formatInvoiceNumber, INVOICE_FIRM_LABELS } from "@/lib/invoices/firm";
 import { prisma } from "@/lib/prisma/db";
 
 export const runtime = "nodejs";
@@ -60,8 +61,9 @@ export async function GET(request: NextRequest) {
         status: "FINALIZED",
         invoiceDate: { gte: start, lt: end },
       },
-      orderBy: [{ invoiceDate: "asc" }, { invoiceNo: "asc" }],
+      orderBy: [{ invoiceDate: "asc" }, { firm: "asc" }, { invoiceNo: "asc" }],
       select: {
+        firm: true,
         invoiceNo: true,
         invoiceFy: true,
         invoiceDate: true,
@@ -99,7 +101,8 @@ export async function GET(request: NextRequest) {
 
   const salesSheetRows: Array<Record<string, string | number>> = salesRows.map(
     (row) => ({
-    "Invoice No": formatFinancialDocumentNumber(row.invoiceFy, row.invoiceNo),
+    "Invoice No": formatInvoiceNumber(row),
+    Firm: INVOICE_FIRM_LABELS[row.firm],
     "Invoice Date": formatDate(row.invoiceDate),
     Customer: row.customer?.companyName || row.clientNameSnapshot || "",
     "Transporter Name": row.transporterName || "",

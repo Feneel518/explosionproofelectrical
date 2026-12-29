@@ -1,4 +1,5 @@
 import { requirePagePermission as requirePermission } from "@/lib/check/permissions";
+import { hasPermission } from "@/lib/check/permissionPolicy";
 import CastingJobDetailView from "@/components/dashboard/manufacturing/casting-job/CastingJobDetailView";
 import { getCastingJobByIdAction } from "@/lib/actions/dashboard/manufacturing/casting-job/getCastingJobByIdAction";
 
@@ -9,7 +10,7 @@ interface PageProps {
 }
 
 export default async function Page({ params }: PageProps) {
-  await requirePermission("production.read");
+  const { user } = await requirePermission("production.read");
   const { id } = await params;
   const res = await getCastingJobByIdAction(id);
 
@@ -17,5 +18,5 @@ export default async function Page({ params }: PageProps) {
     return <div className="p-6 text-sm text-muted-foreground">{res.message}</div>;
   }
 
-  return <CastingJobDetailView castingJob={res.castingJob} />;
+  return <CastingJobDetailView castingJob={res.castingJob} canWrite={hasPermission(user, "production.write")} canReadAccounts={hasPermission(user, "accounts.read")} />;
 }

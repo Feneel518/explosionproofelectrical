@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 import { useGmailNotifications } from "./GmailNotificationsProvider";
 import { mailRequest } from "./mailClient";
 import { mailCategories, mailCategoryLabels, type MailCategory } from "@/lib/gmail/category";
+import type { GmailMailbox } from "@/lib/actions/dashboard/gmail/inboxActions";
 import { setGmailCategoryAction } from "@/lib/actions/dashboard/gmail/draftActions";
 import { GmailDraftSuggestion } from "./GmailDraftSuggestion";
 import { GmailSalesLinksPanel } from "./GmailSalesLinksPanel";
@@ -174,13 +175,16 @@ function CollapsedMessage({ message, onExpand }: { message: Message; onExpand: (
   </button>;
 }
 
-export function GmailConversationPane({ id, mailbox, canSend, row, position, onBack, onNavigate, onChanged, onPatch, onOpened, onDetachDraft }: {
-  id: string; mailbox: string; canSend: boolean; row?: ConversationRow;
+export function GmailConversationPane({ id, mailboxes, row, position, onBack, onNavigate, onChanged, onPatch, onOpened, onDetachDraft }: {
+  id: string; mailboxes: GmailMailbox[]; row?: ConversationRow;
   position: { index: number; total: number; hasNewer: boolean; hasOlder: boolean };
   onBack: () => void; onNavigate: (direction: "newer" | "older") => void; onChanged: () => void; onPatch: (patch: GmailBulkPatch) => () => void; onOpened: () => void; onDetachDraft: (draft: ComposeDraft) => void;
 }) {
   const { cache } = useGmailNotifications();
   const [data, setData] = useState<GmailConversation | null>(() => cache.conversations.get(id) ?? null);
+  // Replies always leave from the address the customer wrote to.
+  const mailbox = data?.email ?? "";
+  const mailboxId = data?.mailboxId;
   const [error, setError] = useState<string | null>(null);
   const [checkFailed, setCheckFailed] = useState(false);
   const [noteEdit, setNoteEdit] = useState<string | null>(null);
@@ -290,15 +294,15 @@ export function GmailConversationPane({ id, mailbox, canSend, row, position, onB
     const quote = mode === "FORWARD"
       ? { attribution: ["---------- Forwarded message ---------", `From: ${message.sender}`, `Date: ${fullDate(message.receivedAt)}`, `Subject: ${message.subject}`, `To: ${message.to}`, ...(message.cc ? [`Cc: ${message.cc}`] : [])].join("\n").slice(0, 5000), text: message.bodyText }
       : { attribution: `On ${fullDate(message.receivedAt)}, ${message.sender.slice(0, 300)} wrote:`, text: message.bodyText };
-    setComposer(newDraft({ mode, notificationId: id, messageId: message.messageId, to: defaults.to, cc: defaults.cc, subject: defaults.subject, quote,
+    setComposer(newDraft({ mode, mailboxId, notificationId: id, messageId: message.messageId, to: defaults.to, cc: defaults.cc, subject: defaults.subject, quote,
       forwardFiles: mode === "FORWARD" ? message.attachments.length : 0, body: keep?.body ?? signatureBody(), files: keep?.files ?? [] }));
     setPreparing(false);
     window.requestAnimationFrame(() => composerRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }));
-  }, [id, mailbox]);
+  }, [id, mailbox, mailboxId]);
 
   const latest = data?.messages.at(-1);
   // Imported text is shown first; replying waits for the real recipients and files.
-  const canReply = !!data && !data.partial && !!mailbox;
+  const canReply = !!data && !data.partial;
   const note = noteEdit ?? data?.internalNote ?? "";
   const replyAllAvailable = !!latest && addressesIn(`${latest.to},${latest.cc}`).filter(address => address !== mailbox.toLowerCase()).length > 1;
   const send = (draft: ComposeDraft) => {
@@ -398,7 +402,7 @@ export function GmailConversationPane({ id, mailbox, canSend, row, position, onB
           {composer ? <div className="flex gap-3 px-4 sm:px-6">
             <MailAvatar name={mailbox} seed={mailbox} className="hidden sm:inline-flex" />
             <div className="min-w-0 flex-1 rounded-lg bg-(--gm-surface) shadow-[0_1px_2px_0_rgba(60,64,67,.3),0_2px_6px_2px_rgba(60,64,67,.15)]">
-              <GmailComposer draft={composer} canSend={canSend} mailbox={mailbox} variant="inline" onSend={send} onDiscard={() => setComposer(null)}
+              <GmailComposer draft={composer} mailboxes={mailboxes} variant="inline" onSend={send} onDiscard={() => setComposer(null)}
                 onModeChange={(mode, current) => { const target = messages.find(message => message.messageId === current.messageId) || latest; if (target) void startReply(mode, target, current); }} />
             </div>
           </div> : latest && <div className="flex flex-wrap gap-2 px-4 sm:pl-[72px]">

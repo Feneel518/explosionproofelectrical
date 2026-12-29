@@ -23,7 +23,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="${quotationPdfFilename(quotation)}"`,
       "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
     } });
-  } catch {
+  } catch (error) {
+    console.error("Quotation PDF generation failed", { quotationId: id, error });
     return NextResponse.json({ error: "Could not generate the quotation PDF. Check the selected images and try again." }, { status: 500 });
   }
 }

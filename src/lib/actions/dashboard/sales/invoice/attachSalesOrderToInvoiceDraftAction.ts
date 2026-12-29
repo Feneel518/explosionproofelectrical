@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 
 import { requirePermission } from "@/lib/check/permissions";
 import { prisma } from "@/lib/prisma/db";
+import { getOrderInvoiceDiscount } from "@/lib/invoices/orderDiscount";
 import { InvoiceDraftData } from "@/lib/types/Invoicetable";
 
 import { INVOICE_TRANSACTION_OPTIONS } from "./transactionOptions";
@@ -76,6 +77,8 @@ export async function attachSalesOrderToInvoiceDraftAction(
             status: true,
             orderVersion: true,
             gst: true,
+            discount: true,
+            discountTotal: true,
             customerId: true,
             clientName: true,
             poNumber: true,
@@ -185,7 +188,9 @@ export async function attachSalesOrderToInvoiceDraftAction(
           (acc, item) => acc + Number(item.lineGstTotal ?? 0),
           0,
         );
-        const grandTotal = subtotal + gstTotal;
+        const { discountTotal, taxableTotal, ...invoiceDiscount } =
+          await getOrderInvoiceDiscount(tx, order, draftItems);
+        const grandTotal = taxableTotal + gstTotal;
 
         const draftData = (invoice.draftData ?? {}) as Partial<InvoiceDraftData>;
 
@@ -193,6 +198,7 @@ export async function attachSalesOrderToInvoiceDraftAction(
           header: {
             salesOrderId: order.id,
             gstMode: order.gst,
+            ...invoiceDiscount,
             customerId: order.customerId ?? null,
             invoiceDate:
               draftData.header?.invoiceDate ?? invoice.invoiceDate.toISOString(),
@@ -236,8 +242,8 @@ export async function attachSalesOrderToInvoiceDraftAction(
                 title: item.title ?? null,
               })),
             subtotal,
-            discountTotal: 0,
-            taxableTotal: subtotal,
+            discountTotal,
+            taxableTotal,
             gstTotal,
             grandTotal,
           },
@@ -264,8 +270,8 @@ export async function attachSalesOrderToInvoiceDraftAction(
             transportationAmount:
               nextDraftData.header.transportationAmount ?? null,
             subtotal,
-            discountTotal: 0,
-            taxableTotal: subtotal,
+            discountTotal,
+            taxableTotal,
             gstTotal,
             grandTotal,
             draftData: nextDraftData,

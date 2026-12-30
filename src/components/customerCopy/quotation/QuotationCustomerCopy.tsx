@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { QUOTATION_TERMS_DATA } from "@/lib/constants/QuotationTermsData";
 import { GetQuotationByIdData } from "@/lib/types/QuotationTypes";
 import { Customer } from "@prisma/client";
-import { FC, useMemo, useRef, useState } from "react";
+import { FC, ReactNode, useMemo, useRef, useState } from "react";
 import A4Page from "../A4Page";
 import DocumentFooter from "../DocumentFooter";
 import DocumentHeaderSmall from "../DocumentHeaderSmall";
@@ -18,10 +18,13 @@ import {
 
 interface QuotationCustomerCopyProps {
   quotation: GetQuotationByIdData;
+  /** Extra on-screen controls shown beside Print; never printed. */
+  actions?: ReactNode;
 }
 
 const QuotationCustomerCopy: FC<QuotationCustomerCopyProps> = ({
   quotation,
+  actions,
 }) => {
   const [perPage, setPerPage] = useState([quotation.items.length]);
 
@@ -81,11 +84,10 @@ const QuotationCustomerCopy: FC<QuotationCustomerCopyProps> = ({
 
   return (
     <>
-      <Button
-        onClick={handlePrint}
-        className="print:hidden fixed top-6 right-6 ">
-        Print / Save PDF
-      </Button>
+      <div className="print:hidden fixed top-6 right-6 z-10 flex flex-col items-stretch gap-2">
+        <Button onClick={handlePrint}>Print / Save PDF</Button>
+        {actions}
+      </div>
       <div
         data-quotation-customer-copy={quotation.id}
         data-quotation-version={new Date(quotation.updatedAt).toISOString()}

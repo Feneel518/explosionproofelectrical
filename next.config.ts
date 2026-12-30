@@ -17,6 +17,7 @@ const nextConfig: NextConfig = {
     "/dashboard/inbox": ["./node_modules/pdf-parse/dist/**/*", "./node_modules/.pnpm/pdfjs-dist@*/node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs"],
     "/api/quotations/*/pdf": ["./node_modules/@sparticuz/chromium/**/*", "./node_modules/playwright-core/**/*"],
     "/dashboard/sales/quotations/*": ["./node_modules/@sparticuz/chromium/**/*", "./node_modules/playwright-core/**/*"],
+    "/quotations/*/view": ["./node_modules/@sparticuz/chromium/**/*", "./node_modules/playwright-core/**/*"],
     "/api/catalog/pdf": ["./public/catalog/**/*", "./public/asset/**/*", "./public/marketing/**/*"],
   },
   images: {

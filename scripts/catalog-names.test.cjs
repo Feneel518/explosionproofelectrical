@@ -30,7 +30,7 @@ test('unreviewed names and old lines without titles fall back to original labels
 const fixture = {
  id:'variant-1',productId:'product-1',variant:'45W - Multi LED 5050',displayName:'45 W / Multi LED 5050',
  sku:'ORIGINAL-SKU',typeNumber:'ORIGINAL-TYPE',rating:'45W, 230V',images:[],drawings:[],components:[],
- product:{name:'FLP/WP Well Glass Fitting',displayName:'FLP/WP Well Glass Light Fitting',shortDesc:'Original description',hardware:'SS 304',hsnCode:'9405'},
+ product:{name:'FLP/WP Well Glass Fitting',displayName:'FLP/WP Well Glass Light Fitting',shortDesc:'Original description',hardware:'SS 304',hsnCode:'9405',images:[{id:'photo-1',url:'https://example.invalid/panel.webp',title:'4 feeder'}],drawings:[]},
 };
 const permission={requirePermission:async()=>({user:{id:'reader'}})};
 
@@ -50,6 +50,7 @@ test('real selection action returns new display names, unchanged specifications 
  assert.equal(result.items[0].sku,'ORIGINAL-SKU');
  assert.equal(result.items[0].rating,'45W, 230V');
  assert.equal(result.items[0].typeNumber,'ORIGINAL-TYPE');
+ assert.deepEqual(result.items[0].images,[{...fixture.product.images[0],shared:true}]);
 });
 
 test('rehydrating an existing inactive selection remains possible without rewriting its saved line',async()=>{

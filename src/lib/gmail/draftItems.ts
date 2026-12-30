@@ -1,3 +1,4 @@
+import { lineMedia } from "@/lib/sales/itemImages";
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { catalogItemTitle, catalogProductName, catalogVariantName } from "@/lib/products/catalogNames";
@@ -57,8 +58,9 @@ export function matchReadItems(items: ReadItem[], source: string, index: Product
 
 export async function loadVariantItems(db: Pick<Prisma.TransactionClient, "productVariant">, ids: string[]) {
   const rows = ids.length ? await db.productVariant.findMany({ where: { id: { in: ids }, status: "ACTIVE", product: { deletedAt: null, status: "ACTIVE" } }, include: {
-    product: { select: { name: true, displayName: true, hardware: true, hsnCode: true, shortDesc: true } },
-    images: { select: { id: true, url: true, title: true } }, drawings: { select: { id: true, url: true, title: true } },
+    product: { select: { name: true, displayName: true, hardware: true, hsnCode: true, shortDesc: true,
+      images: { orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }], select: { id: true, url: true, title: true } }, drawings: { orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }], select: { id: true, url: true, title: true } } } },
+    images: { orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }], select: { id: true, url: true, title: true } }, drawings: { orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }], select: { id: true, url: true, title: true } },
     components: { select: { component: { select: { id: true, item: true, unit: true } } } },
   } }) : [];
   return new Map(rows.map(row => [row.id, {
@@ -67,7 +69,7 @@ export async function loadVariantItems(db: Pick<Prisma.TransactionClient, "produ
     sku: row.sku, typeNumber: row.typeNumber, rating: row.rating, terminals: row.terminals, gasket: row.gasket, mounting: row.mounting,
     cableEntry: row.cableEntry, earthing: row.earthing, cutoutSize: row.cutoutSize, plateSize: row.plateSize, glass: row.glass, wireGuard: row.wireGuard,
     size: row.size, rpm: row.rpm, kW: row.kW, horsePower: row.horsePower,
-    images: row.images.map(image => ({ id: image.id, url: image.url, alt: image.title })), drawings: row.drawings,
+    images: lineMedia(row.images, row.product.images), drawings: lineMedia(row.drawings, row.product.drawings),
     component: row.components.map(({ component }) => component),
   } satisfies ProductVariantSearchItem]));
 }

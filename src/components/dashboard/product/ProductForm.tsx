@@ -13,6 +13,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import FormLayout from "../global/FormLayout";
+import { FileUpload } from "../global/FileUpload";
 import {
   Form,
   FormControl,
@@ -80,6 +81,8 @@ export default function ProductForm({
       categoryId: initial?.categoryId ?? "",
       longDesc: initial?.longDesc ?? "",
       shortDesc: initial?.shortDesc ?? "",
+      images: initial?.images ?? [],
+      drawings: initial?.drawings ?? [],
     },
   });
 
@@ -416,6 +419,41 @@ export default function ProductForm({
                 </FormItem>
               )}
             />
+          </div>
+
+          <div className="space-y-4 border-t pt-5">
+            <div className="space-y-1">
+              <h2 className="text-sm font-medium">Photos and drawings to choose from</h2>
+              <p className="text-sm text-muted-foreground">
+                For products made in many arrangements, such as panels. Add them here once, without a variant for each, then pick the right ones on each quotation or order.
+              </p>
+            </div>
+            <div className="grid gap-8 md:grid-cols-2">
+              {([
+                { name: "images", endpoint: "productImage", kind: "IMAGE", label: "Photos", hint: "Name each one, e.g. 4 feeder with ammeter." },
+                { name: "drawings", endpoint: "productDrawing", kind: "DRAWING", label: "Drawings", hint: "PDF or image. Name each one so it is easy to find." },
+              ] as const).map((item) => (
+                <FormField
+                  key={item.name}
+                  control={form.control}
+                  name={item.name}
+                  render={({ field }) => (
+                    <FormItem>
+                      <FileUpload
+                        endpoint={item.endpoint}
+                        kind={item.kind}
+                        value={field.value ?? []}
+                        onChange={field.onChange}
+                        label={item.label}
+                        hint={item.hint}
+                        editPhotos
+                      />
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              ))}
+            </div>
           </div>
 
           {/* Optional: hidden submit button for Enter key */}

@@ -8,6 +8,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatCurrencyINR } from "@/lib/helpers/globalHelpers/formatCurrency";
+import { chosenItemDrawings, chosenItemImages } from "@/lib/sales/itemImages";
 import { GetQuotationByIdData } from "@/lib/types/QuotationTypes";
 import Image from "next/image";
 import { FC } from "react";
@@ -34,18 +35,12 @@ const QuotationItemTable: FC<QuotationItemTableProps> = ({
         </TableHeader>
         <TableBody>
           {quotationItems.map((items, index) => {
-            const variantImageUrl = items.variant?.images[0]?.url;
-            const firstDrawing = Array.isArray(items.variantDrawingsSnapshot)
-              ? items.variantDrawingsSnapshot[0]
-              : null;
-            const variantDrawingUrl =
-              firstDrawing &&
-              typeof firstDrawing === "object" &&
-              !Array.isArray(firstDrawing) &&
-              "url" in firstDrawing &&
-              typeof firstDrawing.url === "string"
-                ? firstDrawing.url
-                : "";
+            const photos = items.showVariantImages
+              ? chosenItemImages(items, items.variant?.images[0]?.url)
+              : [];
+            const drawings = items.showVariantDrawings
+              ? chosenItemDrawings(items)
+              : [];
 
             return (
               <TableRow key={items.id} data-quotation-item={items.id} className="">
@@ -358,16 +353,25 @@ const QuotationItemTable: FC<QuotationItemTableProps> = ({
                     )
                   )}
 
-                  {items.showVariantDrawings && (
+                  {drawings.length > 0 && (
                     <div className="flex ">
-                      <p className="w-[120px]">Drawing</p>
-                      <a
-                        href={variantDrawingUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-sm underline">
-                        View Drawing PDF
-                      </a>
+                      <p className="w-[120px] shrink-0">
+                        {drawings.length > 1 ? "Drawings" : "Drawing"}
+                      </p>
+                      <div>
+                        {drawings.map((drawing) => (
+                          <a
+                            key={drawing.id}
+                            href={drawing.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="block text-sm underline break-words">
+                            {drawings.length > 1 && drawing.title
+                              ? drawing.title
+                              : "View Drawing PDF"}
+                          </a>
+                        ))}
+                      </div>
                     </div>
                   )}
                   {items.poReference && (
@@ -376,15 +380,18 @@ const QuotationItemTable: FC<QuotationItemTableProps> = ({
                       <p>:{items.poReference}</p>
                     </div>
                   )}
-                  {items.showVariantImages && variantImageUrl && (
-                    <div className="w-full h-[150px] flex justify-start">
-                      <Image
-                        draggable={false}
-                        src={variantImageUrl}
-                        alt={items.title}
-                        width={100}
-                        height={150}
-                        className="object-contain w-full object-top h-[150px]"></Image>
+                  {photos.length > 0 && (
+                    <div className="w-full h-[150px] flex justify-start gap-2">
+                      {photos.map((photo) => (
+                        <Image
+                          key={photo.id}
+                          draggable={false}
+                          src={photo.url}
+                          alt={photo.title || items.title}
+                          width={100}
+                          height={150}
+                          className="object-contain w-full min-w-0 flex-1 object-top h-[150px]"></Image>
+                      ))}
                     </div>
                   )}
                 </TableCell>

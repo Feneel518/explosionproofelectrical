@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { useRouter } from "nextjs-toploader/app";
 import { GetQuotationByIdData } from "@/lib/types/QuotationTypes";
+import { chosenItemDrawings, chosenItemImages } from "@/lib/sales/itemImages";
 import Image from "next/image";
 import PdfPreviewCard from "../../global/PDFPreviewCard";
 import { formatFinancialDocumentNumber } from "@/lib/helpers/globalHelpers/financialYear";
@@ -83,36 +84,12 @@ function getItemSpecs(item: any) {
 }
 
 function getSelectedImages(item: GetQuotationByIdData["items"][number]) {
-  const allImages =
-    (item.variantImagesSnapshot as {
-      id: string;
-      url: string | null;
-      title: string | null;
-    }[]) ?? [];
-  const selectedIds = item.selectedVariantImageIds ?? [];
-  console.log(allImages);
-
   if (!item.showVariantImages) return [];
-
-  if (!selectedIds.length) return allImages;
-
-  return allImages.filter((img) => selectedIds.includes(img.id));
+  return chosenItemImages(item, item.variant?.images[0]?.url);
 }
 
 function getSelectedDrawings(item: GetQuotationByIdData["items"][number]) {
-  const allDrawings =
-    (item.variantDrawingsSnapshot as {
-      id: string;
-      url: string | null;
-      title: string | null;
-    }[]) ?? [];
-  const selectedIds = item.selectedVariantDrawingIds ?? [];
-
-  if (!item.showVariantDrawings) return [];
-
-  if (!selectedIds.length) return allDrawings;
-
-  return allDrawings.filter((drawing: any) => selectedIds.includes(drawing.id));
+  return item.showVariantDrawings ? chosenItemDrawings(item) : [];
 }
 
 export default function QuotationDetailView({ quotation }: Props) {
@@ -466,7 +443,7 @@ export default function QuotationDetailView({ quotation }: Props) {
                             Product Images
                           </div>
                           <div className="flex items-center">
-                            {selectedImages.map((img: any) => (
+                            {selectedImages.map((img) => (
                               <a
                                 key={img.id}
                                 href={img.url}
@@ -484,7 +461,7 @@ export default function QuotationDetailView({ quotation }: Props) {
                                   />
                                 </div>
                                 <div className="border-t px-3 py-2 text-xs text-muted-foreground truncate">
-                                  {img.alt || item.title || "Product image"}
+                                  {img.title || item.title || "Product image"}
                                 </div>
                               </a>
                             ))}
@@ -501,7 +478,7 @@ export default function QuotationDetailView({ quotation }: Props) {
                             {selectedDrawings.map((drawing) => (
                               <PdfPreviewCard
                                 key={drawing.id}
-                                url={drawing.url!}
+                                url={drawing.url}
                                 title={drawing.title || "Technical Drawing"}
                                 height={420}
                               />

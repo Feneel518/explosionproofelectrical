@@ -54,8 +54,8 @@ const page: FC<pageProps> = async ({ params }) => {
       },
       variants: {
         include: {
-          drawings: true,
-          images: true,
+          drawings: { orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] },
+          images: { orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] },
           components: {
             include: {
               component: true,

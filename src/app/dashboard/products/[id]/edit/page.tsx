@@ -42,6 +42,14 @@ const page: FC<pageProps> = async ({ params }) => {
       status: true,
       shortDesc: true,
       longDesc: true,
+      images: {
+        orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+        select: { id: true, kind: true, url: true, title: true },
+      },
+      drawings: {
+        orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+        select: { id: true, kind: true, url: true, title: true },
+      },
     },
   });
   if (!product) {

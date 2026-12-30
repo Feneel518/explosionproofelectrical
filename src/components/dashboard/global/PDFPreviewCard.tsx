@@ -18,7 +18,7 @@ export default function PdfPreviewCard({
 
   return (
     <div className="overflow-hidden rounded-2xl border bg-background shadow-sm">
-      <div className="flex items-center justify-between border-b px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
         <div className="flex min-w-0 items-center gap-3">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border bg-muted">
             <FileText className="h-5 w-5" />

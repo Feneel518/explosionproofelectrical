@@ -177,3 +177,27 @@ for (const user of [
     assert.equal(env.state.request.status, 'PENDING');
   });
 }
+
+test('product photos and drawings are saved on the product, in order, only after approval', async () => {
+  const file = (kind, n) => ({ kind, url: `https://example.com/${kind}-${n}`, title: `${kind} ${n}` });
+  const kept = '22222222-2222-4222-8222-222222222222';
+  for (const [type, extra] of [['PRODUCT_CREATE', {}], ['PRODUCT_UPDATE', { id }]]) {
+    const images = [{ ...file('IMAGE', 1), ...(type === 'PRODUCT_UPDATE' ? { id: kept } : {}) }, file('IMAGE', 2)];
+    const env = setup(type, { ...product, ...extra, images, drawings: [file('DRAWING', 1)] });
+    const calls = [];
+    env.prisma.productMedia = {
+      deleteMany: async ({ where }) => { calls.push(['delete', where]); return { count: 0 }; },
+      updateMany: async ({ where, data }) => { calls.push(['update', where, data]); return { count: 1 }; },
+      create: async ({ data }) => { calls.push(['create', data]); return {}; },
+    };
+    assert.equal((await env.actions().reviewProductApprovalAction(id, 'APPROVE')).ok, true);
+    const created = calls.filter(([kind]) => kind === 'create').map(([, data]) => data);
+    assert.deepEqual(created.at(-1), { drawingProductId: id, kind: 'DRAWING', url: 'https://example.com/DRAWING-1', title: 'DRAWING 1', sortOrder: 0 });
+    assert.deepEqual(created.at(-2), { imageProductId: id, kind: 'IMAGE', url: 'https://example.com/IMAGE-2', title: 'IMAGE 2', sortOrder: 1 });
+    if (type === 'PRODUCT_UPDATE') {
+      assert.deepEqual(calls[0], ['delete', { imageProductId: id, id: { notIn: [kept] } }]);
+      assert.deepEqual(calls[1][1], { id: kept, imageProductId: id });
+    }
+    assert.ok(calls.every(([, where]) => where.imageProductId === id || where.drawingProductId === id));
+  }
+});

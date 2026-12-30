@@ -382,8 +382,9 @@ const ProductVariantForm: FC<ProductVariantFormProps> = ({
                           shouldValidate: true,
                         })
                       }
-                      label="Upload Images"
-                      hint="PNG or JPG. Recommended: 512x512."
+                      label="Product photos"
+                      hint="Add 2 or 3 photos, one for each option you offer. Name them so you can pick the right one in a quotation."
+                      editPhotos
                     />
                   </FormControl>
                   <FormMessage />
@@ -407,8 +408,9 @@ const ProductVariantForm: FC<ProductVariantFormProps> = ({
                           shouldValidate: true,
                         })
                       }
-                      label="Upload Drawings"
-                      hint="PNG or JPG. Recommended: 512x512."
+                      label="Drawings"
+                      hint="PDF or image."
+                      editPhotos
                     />
                   </FormControl>
                   <FormMessage />

@@ -7,6 +7,7 @@ import {
   applyVariantUpdate,
   productCreateData,
   productUpdateData,
+  saveProductMedia,
   variantCreateData,
 } from "@/lib/products/approval";
 import { requireProductOwner } from "@/lib/check/requireProductOwner";
@@ -105,10 +106,12 @@ export async function reviewProductApprovalAction(
 
       let created: { id: string };
       if (request.type === "PRODUCT_CREATE") {
+        const data = ProductSchema.parse(request.payload);
         created = await tx.product.create({
-          data: productCreateData(ProductSchema.parse(request.payload)),
+          data: productCreateData(data),
           select: { id: true },
         });
+        await saveProductMedia(tx, created.id, data);
       } else if (request.type === "PRODUCT_UPDATE") {
         const data = ProductUpdateSchema.parse(request.payload);
         const target = await tx.product.findFirst({
@@ -121,6 +124,7 @@ export async function reviewProductApprovalAction(
           data: productUpdateData(data),
           select: { id: true },
         });
+        await saveProductMedia(tx, data.id, data);
       } else if (request.type === "VARIANT_CREATE") {
         const data = ProductVariantSchema.parse(request.payload);
         const parent = await tx.product.findFirst({

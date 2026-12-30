@@ -64,6 +64,7 @@ export async function getQuotationByIdAction(id: string) {
               cableEntry:true,
               earthing:true,
               images:{
+                orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
                 select:{
                   url:true
                 }

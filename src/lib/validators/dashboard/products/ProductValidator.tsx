@@ -4,6 +4,13 @@ import { isNonHazardousProduct, isZoneZero, supportsZoneZero } from "@/lib/produ
 
 export const ProductStatusSchema = z.enum(["ACTIVE", "INACTIVE"]);
 
+const ProductFileSchema = z.object({
+  id: z.uuid().optional(),
+  kind: z.enum(["IMAGE", "DRAWING"]),
+  url: z.url(),
+  title: z.string().trim().max(180).optional().nullable(),
+});
+
 export const ProductSchema = z.object({
   id: z.uuid().optional(),
   name: z.string().trim().min(2, "Name is required").max(180),
@@ -42,6 +49,10 @@ export const ProductSchema = z.object({
   categoryId: z.string().uuid("Select a category."),
 
   status: ProductStatusSchema.optional(),
+
+  // Shared by every variant, to choose from on quotations and orders.
+  images: z.array(ProductFileSchema).max(60).optional(),
+  drawings: z.array(ProductFileSchema).max(60).optional(),
 }).superRefine((product, context) => {
   if (product.certificationVerified) {
     if (!product.certificationMarking) context.addIssue({ code: "custom", path: ["certificationMarking"], message: "Enter the exact approved marking before verifying it." });

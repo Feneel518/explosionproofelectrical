@@ -2,6 +2,7 @@
 
 import { requirePermission } from "@/lib/check/permissions";
 import { prisma } from "@/lib/prisma/db";
+import { lineMedia } from "@/lib/sales/itemImages";
 import { ProductVariantSearchItem } from "@/lib/types/ProductVariantSeachItem";
 import type { Prisma } from "@prisma/client";
 import { catalogItemTitle, catalogProductName, catalogVariantName } from "@/lib/products/catalogNames";
@@ -179,9 +180,18 @@ export const searchProductVariantsForSelectAction = async ({
           hardware: true,
           hsnCode: true,
           shortDesc: true,
+          images: {
+            orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+            select: { id: true, url: true, title: true },
+          },
+          drawings: {
+            orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+            select: { id: true, url: true, title: true },
+          },
         },
       },
       images: {
+        orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
         select: {
           id: true,
           url: true,
@@ -189,6 +199,7 @@ export const searchProductVariantsForSelectAction = async ({
         },
       },
       drawings: {
+        orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
         select: {
           id: true,
           url: true,
@@ -241,8 +252,8 @@ export const searchProductVariantsForSelectAction = async ({
       rpm: v.rpm ?? null,
       kW: v.kW ?? null,
       horsePower: v.horsePower ?? null,
-      images: v.images,
-      drawings: v.drawings,
+      images: lineMedia(v.images, v.product.images),
+      drawings: lineMedia(v.drawings, v.product.drawings),
       component: v.components.map((comp) => {
         return {
           id: comp.component.id,

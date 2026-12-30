@@ -704,6 +704,8 @@ model Product {
 
   // Relations
   variants ProductVariant[]
+  images   ProductMedia[]   @relation("ProductImages") // shared by every variant
+  drawings ProductMedia[]   @relation("ProductDrawings")
 
   categoryId String
   category   Category @relation(fields: [categoryId], references: [id])
@@ -869,6 +871,13 @@ model ProductMedia {
   drawingVariantId String?
   drawingVariant   ProductVariant? @relation("VariantDrawings", fields: [drawingVariantId], references: [id], onDelete: Cascade)
 
+  // Shared by every variant of a product, to choose from on quotations and orders
+  imageProductId String?
+  imageProduct   Product? @relation("ProductImages", fields: [imageProductId], references: [id], onDelete: Cascade)
+
+  drawingProductId String?
+  drawingProduct   Product? @relation("ProductDrawings", fields: [drawingProductId], references: [id], onDelete: Cascade)
+
   kind          ProductMediaKind
   url           String
   title         String?
@@ -883,6 +892,8 @@ model ProductMedia {
   @@index([kind])
   @@index([imageVariantId, sortOrder])
   @@index([drawingVariantId, sortOrder])
+  @@index([imageProductId, sortOrder])
+  @@index([drawingProductId, sortOrder])
 }
 
 model ProductComponent {

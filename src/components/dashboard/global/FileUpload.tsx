@@ -1,9 +1,10 @@
 "use client";
 
 import Image from "next/image";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { UploadDropzone } from "@/lib/uploadthing/client";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { ProductMediaKind } from "@prisma/client";
 import PdfPreviewCard from "./PDFPreviewCard";
@@ -31,6 +32,8 @@ type FileUploadProps = {
   label?: string;
   hint?: string;
   className?: string;
+  /** Let the user name each photo and choose which one comes first. */
+  editPhotos?: boolean;
 };
 
 const MAX_IMAGE_DIMENSION = 1600;
@@ -95,6 +98,7 @@ export function FileUpload({
   label,
   hint,
   className,
+  editPhotos = false,
 }: FileUploadProps) {
   const [busy, setBusy] = useState(false);
 
@@ -107,6 +111,8 @@ export function FileUpload({
   // choosing a preview.  Otherwise uploaded PDF drawings are treated as images
   // and render as an empty/broken thumbnail in the variant form.
   const isPdf = (url: string, title?: string | null) => {
+    // A drawing can be renamed, so its title need not end in .pdf.
+    if (kind === "DRAWING" && editPhotos) return !/\.(?:png|jpe?g|webp)$/i.test(title ?? "");
     const filename = title?.split(/[?#]/, 1)[0] ?? "";
     const path = url.split(/[?#]/, 1)[0];
     return /\.pdf$/i.test(filename) || /\.pdf$/i.test(path);
@@ -181,14 +187,65 @@ export function FileUpload({
       {value.length > 0 ? (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-2">
           {value.map((m, idx) => {
+            const noun = kind === "DRAWING" ? "drawing" : "photo";
+            const details = (
+              <>
+                {editPhotos && (
+                  <div className="space-y-2 border-t p-2">
+                    <Input
+                      aria-label={`Name of ${noun} ${idx + 1}`}
+                      placeholder={kind === "DRAWING" ? "e.g. 4 feeder layout" : "e.g. With mushroom STOP"}
+                      maxLength={180}
+                      value={m.title ?? ""}
+                      onChange={(event) =>
+                        onChange(value.map((item, i) => i === idx ? { ...item, title: event.target.value } : item))
+                      }
+                    />
+                    {kind === "DRAWING" ? null : idx === 0 ? (
+                      <p className="text-xs font-medium">Main photo</p>
+                    ) : (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        disabled={busy}
+                        onClick={() => onChange([m, ...value.filter((_, i) => i !== idx)])}>
+                        Make main
+                      </Button>
+                    )}
+                  </div>
+                )}
+                <div className="flex items-center justify-between gap-2 border-t p-2">
+                  <p className="truncate text-[11px] text-muted-foreground">
+                    {editPhotos ? `${kind === "DRAWING" ? "Drawing" : "Photo"} ${idx + 1}` : (m.title ?? "File")}
+                  </p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => removeAt(idx)}
+                    disabled={busy}>
+                    Remove
+                  </Button>
+                </div>
+              </>
+            );
+
             if (isPdf(m.url, m.title)) {
-              return (
+              const preview = (
                 <PdfPreviewCard
-                  key={`${m.url}-${idx}`}
                   url={m.url}
                   title={m.title}
                   height={160} // smaller for grid
                 />
+              );
+              return editPhotos ? (
+                <div key={`${m.url}-${idx}`} className="overflow-hidden rounded-2xl border bg-card">
+                  {preview}
+                  {details}
+                </div>
+              ) : (
+                <Fragment key={`${m.url}-${idx}`}>{preview}</Fragment>
               );
             }
 
@@ -201,23 +258,11 @@ export function FileUpload({
                     src={m.url}
                     alt={m.title ?? "Uploaded"}
                     fill
-                    className="object-cover"
+                    className={editPhotos ? "object-contain" : "object-cover"}
                   />
                 </div>
 
-                <div className="flex items-center justify-between gap-2 border-t p-2">
-                  <p className="truncate text-[11px] text-muted-foreground">
-                    {m.title ?? "File"}
-                  </p>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => removeAt(idx)}
-                    disabled={busy}>
-                    Remove
-                  </Button>
-                </div>
+                {details}
               </div>
             );
           })}

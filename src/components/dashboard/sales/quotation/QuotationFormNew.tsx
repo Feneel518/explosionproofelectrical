@@ -70,8 +70,9 @@ import {
 } from "@/lib/helpers/globalHelpers/dateNormalizer";
 import { ProductVariantCombobox } from "../../global/ProductVariantCombobox";
 import { Checkbox } from "@/components/ui/checkbox";
-import Image from "next/image";
-import PdfPreviewCard from "../../global/PDFPreviewCard";
+import { ItemDrawingPicker } from "@/components/dashboard/sales/ItemDrawingPicker";
+import { ItemImagePicker } from "@/components/dashboard/sales/ItemImagePicker";
+import { newItemMedia } from "@/lib/sales/itemImages";
 import { toast } from "sonner";
 import {
   Accordion,
@@ -1334,6 +1335,7 @@ const QuotationItemRow: FC<QuotationItemRowProps> = ({
                     onChange={(variant) => {
                       const images = variant?.images ?? [];
                       const drawings = variant?.drawings ?? [];
+                      const media = newItemMedia(images, drawings);
 
                       if (!variant) {
                         form.setValue(`items.${index}.productId`, null, {
@@ -1362,46 +1364,37 @@ const QuotationItemRow: FC<QuotationItemRowProps> = ({
 
                       form.setValue(
                         `items.${index}.showVariantImages`,
-                        images.length > 0,
+                        media.showVariantImages,
                         { shouldDirty: true },
                       );
 
                       form.setValue(
                         `items.${index}.showVariantDrawings`,
-                        drawings.length > 0,
+                        media.showVariantDrawings,
                         { shouldDirty: true },
                       );
 
                       form.setValue(
                         `items.${index}.selectedVariantImageIds`,
-                        images.map((img) => img.id),
+                        media.selectedVariantImageIds,
                         { shouldDirty: true },
                       );
 
                       form.setValue(
                         `items.${index}.selectedVariantDrawingIds`,
-                        drawings.map((dr) => dr.id),
+                        media.selectedVariantDrawingIds,
                         { shouldDirty: true },
                       );
 
                       form.setValue(
                         `items.${index}.variantImagesSnapshot`,
-                        images.map((img) => ({
-                          id: img.id,
-                          url: img.url,
-                          alt: img.alt ?? null,
-                          title: img.alt ?? null,
-                        })),
+                        media.variantImagesSnapshot,
                         { shouldDirty: true },
                       );
 
                       form.setValue(
                         `items.${index}.variantDrawingsSnapshot`,
-                        drawings.map((dr) => ({
-                          id: dr.id,
-                          url: dr.url,
-                          title: dr.title ?? null,
-                        })),
+                        media.variantDrawingsSnapshot,
                         { shouldDirty: true },
                       );
 
@@ -1985,124 +1978,39 @@ const QuotationItemRow: FC<QuotationItemRowProps> = ({
                     </div>
 
                     <div className="grid grid-cols-1 gap-8 xl:grid-cols-2">
-                      {variantImages.length > 0 && (
-                        <div className="space-y-3">
-                          <div className="text-sm font-medium">
-                            Select Images
-                          </div>
-                          <div className="flex flex-wrap items-center gap-4">
-                            {variantImages.map((img) => {
-                              const checked = selectedImageIds.includes(img.id);
+                      <ItemImagePicker
+                        images={variantImages}
+                        selectedIds={selectedImageIds}
+                        onChange={(ids) => {
+                          form.setValue(
+                            `items.${index}.selectedVariantImageIds`,
+                            ids,
+                            { shouldDirty: true },
+                          );
+                          form.setValue(
+                            `items.${index}.showVariantImages`,
+                            ids.length > 0,
+                            { shouldDirty: true },
+                          );
+                        }}
+                      />
 
-                              return (
-                                <label
-                                  key={img.id}
-                                  className="flex h-full w-full max-w-xs cursor-pointer flex-col gap-2 rounded-sm border p-2">
-                                  <div className="relative aspect-square w-full overflow-hidden rounded-sm bg-muted">
-                                    <Image
-                                      src={img.url}
-                                      alt={img.title ?? "Variant image"}
-                                      fill
-                                      className="object-contain rounded-sm"
-                                    />
-                                  </div>
-                                  <div className="flex items-center justify-between gap-2">
-                                    <span className="truncate text-xs">
-                                      {img.title || "Variant image"}
-                                    </span>
-                                    <Checkbox
-                                      checked={checked}
-                                      onCheckedChange={(value) => {
-                                        const isChecked = Boolean(value);
-                                        const current =
-                                          form.getValues(
-                                            `items.${index}.selectedVariantImageIds`,
-                                          ) ?? [];
-
-                                        if (isChecked) {
-                                          form.setValue(
-                                            `items.${index}.selectedVariantImageIds`,
-                                            [...current, img.id],
-                                            { shouldDirty: true },
-                                          );
-                                        } else {
-                                          form.setValue(
-                                            `items.${index}.selectedVariantImageIds`,
-                                            current.filter(
-                                              (id) => id !== img.id,
-                                            ),
-                                            { shouldDirty: true },
-                                          );
-                                        }
-                                      }}
-                                    />
-                                  </div>
-                                </label>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      )}
-
-                      {variantDrawings.length > 0 && (
-                        <div className="space-y-3">
-                          <div className="text-sm font-medium">
-                            Select Drawings
-                          </div>
-                          <div className="flex flex-wrap items-center gap-4">
-                            {variantDrawings.map((drawing) => {
-                              const checked = selectedDrawingIds.includes(
-                                drawing.id,
-                              );
-
-                              return (
-                                <label
-                                  key={drawing.id}
-                                  className="flex w-full max-w-xs cursor-pointer flex-col gap-2 rounded-sm border p-2">
-                                  <PdfPreviewCard
-                                    key={drawing.id}
-                                    url={drawing.url}
-                                    title={drawing.title || "Technical Drawing"}
-                                    height={420}
-                                  />
-
-                                  <div className="flex items-center justify-between gap-2">
-                                    <span className="truncate text-xs">
-                                      {drawing.title || "Technical drawing"}
-                                    </span>
-                                    <Checkbox
-                                      checked={checked}
-                                      onCheckedChange={(value) => {
-                                        const isChecked = Boolean(value);
-                                        const current =
-                                          form.getValues(
-                                            `items.${index}.selectedVariantDrawingIds`,
-                                          ) ?? [];
-
-                                        if (isChecked) {
-                                          form.setValue(
-                                            `items.${index}.selectedVariantDrawingIds`,
-                                            [...current, drawing.id],
-                                            { shouldDirty: true },
-                                          );
-                                        } else {
-                                          form.setValue(
-                                            `items.${index}.selectedVariantDrawingIds`,
-                                            current.filter(
-                                              (id) => id !== drawing.id,
-                                            ),
-                                            { shouldDirty: true },
-                                          );
-                                        }
-                                      }}
-                                    />
-                                  </div>
-                                </label>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      )}
+                      <ItemDrawingPicker
+                        drawings={variantDrawings}
+                        selectedIds={selectedDrawingIds}
+                        onChange={(ids) => {
+                          form.setValue(
+                            `items.${index}.selectedVariantDrawingIds`,
+                            ids,
+                            { shouldDirty: true },
+                          );
+                          form.setValue(
+                            `items.${index}.showVariantDrawings`,
+                            ids.length > 0,
+                            { shouldDirty: true },
+                          );
+                        }}
+                      />
                     </div>
                   </div>
                 </div>

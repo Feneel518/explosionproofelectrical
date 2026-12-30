@@ -35,11 +35,14 @@ export type ProductVariantSearchItem = {
     id: string;
     url: string;
     alt?: string | null;
+    title?: string | null;
+    shared?: boolean; // belongs to the product, not this variant
   }[];
 
   drawings?: {
     id: string;
     url: string;
     title?: string | null;
+    shared?: boolean; // belongs to the product, not this variant
   }[];
 };

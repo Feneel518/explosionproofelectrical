@@ -70,17 +70,19 @@ export function variantCreateData(data: ProductVariantSchemaRequest) {
     typeNumber: data.typeNumber,
     wireGuard: data.wireGuard,
     images: {
-      create: data.images?.map((image) => ({
+      create: data.images?.map((image, sortOrder) => ({
         kind: image.kind,
         url: image.url,
         title: image.title,
+        sortOrder,
       })),
     },
     drawings: {
-      create: data.drawings?.map((drawing) => ({
+      create: data.drawings?.map((drawing, sortOrder) => ({
         kind: drawing.kind,
         url: drawing.url,
         title: drawing.title,
+        sortOrder,
       })),
     },
     components: {
@@ -93,12 +95,42 @@ export function variantCreateData(data: ProductVariantSchemaRequest) {
   };
 }
 
+type MediaOwner =
+  | { imageVariantId: string } | { drawingVariantId: string }
+  | { imageProductId: string } | { drawingProductId: string };
+type MediaInput = { id?: string; url: string; title?: string | null }[];
+
+/** Replaces one owner's photos or drawings with the submitted list, keeping its order. */
+async function saveMedia(tx: Prisma.TransactionClient, owner: MediaOwner, kind: "IMAGE" | "DRAWING", media?: MediaInput) {
+  if (!media) return;
+  const keepIds = media.flatMap((item) => item.id ? [item.id] : []);
+  await tx.productMedia.deleteMany({
+    where: { ...owner, ...(keepIds.length ? { id: { notIn: keepIds } } : {}) },
+  });
+  for (const [sortOrder, { id, url, title }] of media.entries()) {
+    const values = { kind, url, title: title ?? null, sortOrder };
+    if (id) {
+      const updated = await tx.productMedia.updateMany({ where: { id, ...owner }, data: values });
+      if (updated.count !== 1) throw new Error("INVALID_MEDIA");
+    } else {
+      await tx.productMedia.create({ data: { ...owner, ...values } });
+    }
+  }
+}
+
+export async function saveProductMedia(
+  tx: Prisma.TransactionClient,
+  productId: string,
+  data: Pick<ProductSchemaRequest, "images" | "drawings">,
+) {
+  await saveMedia(tx, { imageProductId: productId }, "IMAGE", data.images);
+  await saveMedia(tx, { drawingProductId: productId }, "DRAWING", data.drawings);
+}
+
 export async function applyVariantUpdate(
   tx: Prisma.TransactionClient,
   data: ProductVariantSchemaRequest & { id: string },
 ) {
-  const imagesKeepIds = data.images?.flatMap((image) => image.id ? [image.id] : []) ?? [];
-  const drawingsKeepIds = data.drawings?.flatMap((drawing) => drawing.id ? [drawing.id] : []) ?? [];
   const componentJoinKeepIds = data.component?.flatMap((row) => row.id ? [row.id] : []) ?? [];
 
   await tx.productVariant.update({
@@ -126,59 +158,8 @@ export async function applyVariantUpdate(
     },
   });
 
-  if (data.images) {
-    await tx.productMedia.deleteMany({
-      where: {
-        imageVariantId: data.id,
-        ...(imagesKeepIds.length ? { id: { notIn: imagesKeepIds } } : {}),
-      },
-    });
-    for (const image of data.images) {
-      if (image.id) {
-        const updated = await tx.productMedia.updateMany({
-          where: { id: image.id, imageVariantId: data.id },
-          data: { url: image.url, title: image.title ?? null, kind: "IMAGE" },
-        });
-        if (updated.count !== 1) throw new Error("INVALID_MEDIA");
-      } else {
-        await tx.productMedia.create({
-          data: {
-            imageVariantId: data.id,
-            kind: "IMAGE",
-            url: image.url,
-            title: image.title ?? null,
-          },
-        });
-      }
-    }
-  }
-
-  if (data.drawings) {
-    await tx.productMedia.deleteMany({
-      where: {
-        drawingVariantId: data.id,
-        ...(drawingsKeepIds.length ? { id: { notIn: drawingsKeepIds } } : {}),
-      },
-    });
-    for (const drawing of data.drawings) {
-      if (drawing.id) {
-        const updated = await tx.productMedia.updateMany({
-          where: { id: drawing.id, drawingVariantId: data.id },
-          data: { url: drawing.url, title: drawing.title ?? null, kind: "DRAWING" },
-        });
-        if (updated.count !== 1) throw new Error("INVALID_MEDIA");
-      } else {
-        await tx.productMedia.create({
-          data: {
-            drawingVariantId: data.id,
-            kind: "DRAWING",
-            url: drawing.url,
-            title: drawing.title ?? null,
-          },
-        });
-      }
-    }
-  }
+  await saveMedia(tx, { imageVariantId: data.id }, "IMAGE", data.images);
+  await saveMedia(tx, { drawingVariantId: data.id }, "DRAWING", data.drawings);
 
   if (data.component) {
     await tx.productComponentsOnVariants.deleteMany({

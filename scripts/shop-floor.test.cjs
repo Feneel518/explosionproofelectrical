@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { load } = require('./test-loader.cjs');
-const { afterJalan, billCheck, canMake, castingAmount, nextPlace, placeFor, stepsAt, weightChange } = load('src/lib/shopfloor/rules');
+const { afterJalan, billCheck, canMake, castingAmount, nextPlace, partsFor, placeFor, stepsAt, weightChange } = load('src/lib/shopfloor/rules');
 const all = { needsMachining: true, needsDrilling: true, needsPainting: true };
 
 test('jalan leaves the castings a foundry man owes', () => {
@@ -53,6 +53,14 @@ test('the scarcest part limits how many can be made', () => {
   assert.equal(canMake([{ perUnit: 0.5, inStock: 2 }]), 4);
   assert.equal(canMake([{ perUnit: 1, inStock: 5, counted: true }, { perUnit: 4, inStock: 0, counted: false }]), 5);
   assert.equal(canMake([{ perUnit: 1, inStock: 0, counted: false }]), null);
+});
+
+test('parts leave assembly in step with the pieces, and the last ones clear it', () => {
+  const held = [{ rawMaterialId: null, castingMasterId: 'body', qty: 40 }, { rawMaterialId: 'wire', castingMasterId: null, qty: 10 }];
+  assert.deepEqual(partsFor(held, 40, 15).map(part => part.qty), [15, 3.75]);
+  assert.deepEqual(partsFor(held, 40, 40).map(part => part.qty), [40, 10]);
+  assert.deepEqual(partsFor([], 5, 2), []);
+  assert.throws(() => partsFor(held, 40, 41), /Only 40 in assembly/);
 });
 
 test('a monthly statement adds up to the closing balance and leaves out undone entries', () => {

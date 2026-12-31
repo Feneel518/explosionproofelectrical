@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Boxes, Drill, Factory, Hand, PackageCheck, PackageOpen, PaintRoller, Warehouse } from "lucide-react";
+import { Boxes, Drill, Factory, Hand, PackageCheck, PackageOpen, PaintRoller, Warehouse, Wrench } from "lucide-react";
 
 import { EntryList } from "@/components/dashboard/manufacturing/shop/EntryList";
 import { Empty, FlowStrip, PageHeader, Panel, Row, Rows } from "@/components/dashboard/manufacturing/shop/Layout";
@@ -10,7 +10,7 @@ import { requirePagePermission } from "@/lib/check/permissions";
 import { prisma } from "@/lib/prisma/db";
 import { entryInclude } from "@/lib/shopfloor/book";
 import { fmt, fmtKg, istToday } from "@/lib/shopfloor/format";
-import { getBuildables, getFloor, getMakerBalances, getMetals } from "@/lib/shopfloor/queries";
+import { getAssemblyJobs, getBuildables, getFloor, getMakerBalances, getMetals } from "@/lib/shopfloor/queries";
 import { canMake, kg, type Place } from "@/lib/shopfloor/rules";
 
 export const dynamic = "force-dynamic";
@@ -19,9 +19,9 @@ const BASE = "/dashboard/manufacturing";
 
 export default async function ManufacturingPage() {
   const { user } = await requirePagePermission("production.read");
-  const [metals, balances, makers, floor, products, entries] = await Promise.all([
+  const [metals, balances, makers, floor, products, entries, jobs] = await Promise.all([
     getMetals(), getMakerBalances(), prisma.castingMaker.findMany({ where: { isActive: true }, orderBy: { name: "asc" }, select: { id: true, name: true, kind: true } }),
-    getFloor(), getBuildables(), prisma.shopEntry.findMany({ orderBy: [{ date: "desc" }, { createdAt: "desc" }], take: 5, include: entryInclude }),
+    getFloor(), getBuildables(), prisma.shopEntry.findMany({ orderBy: [{ date: "desc" }, { createdAt: "desc" }], take: 5, include: entryInclude }), getAssemblyJobs(),
   ]);
   const canWrite = hasPermission(user, "production.write");
   const pieces = [...floor.values()];
@@ -29,7 +29,7 @@ export default async function ManufacturingPage() {
   const at = (...places: Place[]) => fmt(sum(pieces.flatMap((row) => places.map((place) => Math.max(0, row[place])))));
   const makerOptions = makers.map((maker) => ({ ...maker, balanceKg: balances.get(maker.id) ?? 0 }));
   const started = metals.length > 0 && makers.length > 0;
-  const toMake = products.map((row) => ({ ...row, need: Math.max(0, row.ordered - row.finished), possible: canMake(row.parts) ?? Infinity })).filter((row) => row.need > 0);
+  const toMake = products.map((row) => ({ ...row, need: Math.max(0, row.ordered - row.finished - row.inAssembly), possible: canMake(row.parts) ?? Infinity })).filter((row) => row.need > 0);
 
   return (
     <div className="space-y-6">
@@ -56,6 +56,7 @@ export default async function ManufacturingPage() {
         { href: `${BASE}/sections`, icon: Drill, label: "Machining and drilling", value: at("NEW", "MACHINED", "DRILLED"), note: "Pieces waiting" },
         { href: `${BASE}/sections?tab=paint`, icon: PaintRoller, label: "Painting", value: at("PAINT"), note: "Pieces waiting" },
         { href: `${BASE}/sections?tab=stock`, icon: Boxes, label: "Casting stock", value: at("STOCK"), note: "Ready for assembly" },
+        { href: `${BASE}/assembly`, icon: Wrench, label: "In assembly", value: fmt(sum(jobs.map((row) => row.qty))), note: "Products being made" },
         { href: `${BASE}/assembly`, icon: PackageCheck, label: "Ready to sell", value: fmt(sum(products.map((row) => Math.max(0, row.finished)))), note: "Finished products" },
       ]} />
 

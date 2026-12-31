@@ -193,7 +193,7 @@ test('manufacturing overview offers entry buttons only to operators who can writ
         return { user: { email: 'production@example.test', emailVerified: true } };
       } },
       '@/lib/check/permissionPolicy': { hasPermission: (_, permission) => granted.includes(permission) },
-      '@/lib/shopfloor/queries': { getMetals: async () => [{ id: 'm', name: 'Ingot', inStock: 10, jalanPercent: 3, tolerancePercent: 2 }], getMakerBalances: async () => new Map(), getFloor: async () => new Map(), getBuildables: none },
+      '@/lib/shopfloor/queries': { getMetals: async () => [{ id: 'm', name: 'Ingot', inStock: 10, jalanPercent: 3, tolerancePercent: 2 }], getMakerBalances: async () => new Map(), getFloor: async () => new Map(), getBuildables: none, getAssemblyJobs: none },
       '@/components/dashboard/manufacturing/shop/MetalForms': { MetalMoveDialog: () => 'Metal given to foundry' },
       '@/components/dashboard/manufacturing/shop/EntryList': { EntryList: () => null },
       '@/lib/prisma/db': { prisma: { castingMaker: { findMany: async () => [{ id: 'f', name: 'Foundry', kind: 'FOUNDRY' }] }, shopEntry: { findMany: none } } },

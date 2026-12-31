@@ -1,25 +1,16 @@
 "use server";
 
-import type { Prisma, ShopEntryKind } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 
 import { requirePermission } from "@/lib/check/permissions";
-import { getFinancialYearLabel } from "@/lib/helpers/globalHelpers/financialYear";
-import { postStockMovement } from "@/lib/helpers/inventory/postStockMovement";
 import { getUntrackedStockIds } from "@/lib/helpers/inventory/stockTracking";
 import { withSerializableRetry } from "@/lib/prisma/withSerializableRetry";
-import { emptyFloor, getFloor, getLastTerms, getMakerBalances } from "@/lib/shopfloor/queries";
-import { afterJalan, castingAmount, kg, nextPlace, PLACE_LABEL, placeFor, type CastingTerms, type MakerKind, type Place, type RateBasis, type Step } from "@/lib/shopfloor/rules";
+import { checkAvailable, FINISHES, leaveAssembly, lockShopBook, num, postStock, save, startCounting, text, type EntryInfo, type Move, type Tx, type User } from "@/lib/shopfloor/ledger";
+import { emptyFloor, getFloor, getInAssembly, getLastTerms, getMakerBalances } from "@/lib/shopfloor/queries";
+import { afterJalan, castingAmount, COUNT_PLACES, kg, nextPlace, PLACE_LABEL, placeFor, type CastingTerms, type MakerKind, type Place, type RateBasis, type Step } from "@/lib/shopfloor/rules";
 
 export type ShopResult = { ok: true; message: string; entryId?: string } | { ok: false; message: string };
-type Tx = Prisma.TransactionClient;
-type User = { id: string; email?: string | null };
-type Move = Omit<Prisma.ShopMoveUncheckedCreateWithoutEntryInput, "qty" | "weightKg" | "accountKg"> & { qty: number; weightKg?: number | null; accountKg?: number };
-type EntryInfo = { date?: string | null; workerName?: string | null; notes?: string | null; billNo?: string | null };
-
 const MAX = 1_000_000;
-const text = (value: string | null | undefined, max: number) => value?.trim().slice(0, max) || null;
-const num = (value: number) => Number(value.toLocaleString("en-US", { maximumFractionDigits: 3, useGrouping: false }));
 
 function pieces(value: number, label: string, allowZero = false) {
   if (!Number.isInteger(value) || value < (allowZero ? 0 : 1) || value > MAX) throw new Error(`Enter ${label} as a whole number.`);
@@ -38,22 +29,11 @@ function percent(value: number, label: string) {
   return Math.round(value * 100) / 100;
 }
 
-/** Dates come from date inputs and mean that day in India. Today keeps the current time. */
-function entryDate(value?: string | null) {
-  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
-  if (!value || value === today) return new Date();
-  const date = /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T12:00:00+05:30`) : new Date(NaN);
-  if (Number.isNaN(date.getTime())) throw new Error("Enter a valid date.");
-  if (value > today) throw new Error("The date cannot be in the future.");
-  return date;
-}
-
 async function run(work: (tx: Tx, user: User) => Promise<{ message: string; entryId?: string }>, permission: "production.write" | "master.write" = "production.write"): Promise<ShopResult> {
   const session = await requirePermission(permission);
   try {
     const done = await withSerializableRetry(async (tx) => {
-      // One shop, one book: entries are saved one after another.
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('shop-book', 0))`;
+      await lockShopBook(tx);
       return work(tx, session.user);
     });
     revalidatePath("/dashboard/manufacturing", "layout");
@@ -65,73 +45,6 @@ async function run(work: (tx: Tx, user: User) => Promise<{ message: string; entr
     const readable = error instanceof Error && !("code" in error) && !error.name.startsWith("Prisma");
     return { ok: false, message: readable ? error.message : "This could not be saved. Reload the page and try again." };
   }
-}
-
-/** With limited tracking on, whatever goes through the shop book is counted from then on. */
-async function startCounting(tx: Tx, items: { rawMaterialId?: string | null; castingMasterId?: string | null }[]) {
-  const ids = (key: "rawMaterialId" | "castingMasterId") => [...new Set(items.map((item) => item[key]).filter((id): id is string => Boolean(id)))];
-  const data = { trackStock: true, stockTrackingStartedAt: new Date() };
-  const [raws, castings] = [ids("rawMaterialId"), ids("castingMasterId")];
-  if (raws.length) await tx.rawMaterial.updateMany({ where: { id: { in: raws }, trackStock: false }, data });
-  if (castings.length) await tx.castingMaster.updateMany({ where: { id: { in: castings }, trackStock: false }, data });
-}
-
-/** Refuses to take more pieces or kilograms from a place than are lying there. */
-async function checkAvailable(tx: Tx, moves: Pick<Move, "rawMaterialId" | "castingMasterId" | "fromPlace" | "qty">[], undoing = false) {
-  const wanted = new Map<string, { raw?: string; casting?: string; place: Place; qty: number }>();
-  for (const move of moves) {
-    if (!move.fromPlace || !move.qty) continue;
-    const key = `${move.rawMaterialId ?? move.castingMasterId}:${move.fromPlace}`;
-    const row = wanted.get(key) ?? { raw: move.rawMaterialId ?? undefined, casting: move.castingMasterId ?? undefined, place: move.fromPlace, qty: 0 };
-    row.qty += move.qty;
-    wanted.set(key, row);
-  }
-  for (const row of wanted.values()) {
-    let have: number, name: string, unit: string;
-    if (row.casting) {
-      have = ((await getFloor(tx, row.casting)).get(row.casting) ?? emptyFloor())[row.place];
-      name = (await tx.castingMaster.findUniqueOrThrow({ where: { id: row.casting }, select: { castingItemName: true } })).castingItemName;
-      unit = "pieces";
-    } else {
-      const raw = await tx.rawMaterial.findUniqueOrThrow({ where: { id: row.raw! }, select: { companyItemName: true, unit: true, stockBalance: { select: { qtyOnHand: true } } } });
-      [have, name, unit] = [Number(raw.stockBalance?.qtyOnHand ?? 0), raw.companyItemName, raw.unit];
-    }
-    if (kg(have) >= kg(row.qty)) continue;
-    if (undoing) throw new Error(`${name} from this entry has already moved on. Undo the later entry first.`);
-    const place = row.place === "STOCK" ? "in stock" : `at “${PLACE_LABEL[row.place]}”`;
-    throw new Error(`${name}: only ${num(Math.max(0, have))} ${unit} ${place}, but ${num(row.qty)} needed.`);
-  }
-}
-
-/** Mirrors every move in or out of stock into the inventory ledger. `reverse` undoes it. */
-async function postStock(tx: Tx, entry: { id: string; label: string; variantId: string | null; qty: number | null; date: Date; actor: string | null; note: string }, moves: Pick<Move, "rawMaterialId" | "castingMasterId" | "fromPlace" | "toPlace" | "qty">[], user: User, reverse = false) {
-  // Forced: an entry that moved stock must always be able to move it back.
-  const common = { force: true, referenceType: "SHOP_ENTRY" as const, referenceId: entry.id, referenceNo: entry.label, movementDate: entry.date, actorName: entry.actor, createdById: user.id, remarks: reverse ? `Undone: ${entry.note}` : entry.note };
-  for (const move of moves) {
-    if (!move.qty || (move.fromPlace === "STOCK") === (move.toPlace === "STOCK")) continue;
-    const incoming = (move.toPlace === "STOCK") !== reverse;
-    await postStockMovement(tx, { ...common, rawMaterialId: move.rawMaterialId, castingMasterId: move.castingMasterId, qty: move.qty, movementType: reverse ? (incoming ? "ADJUST_IN" : "ADJUST_OUT") : incoming ? "IN" : "OUT" });
-  }
-  if (entry.variantId && entry.qty) await postStockMovement(tx, { ...common, productVariantId: entry.variantId, qty: entry.qty, movementType: reverse ? "ADJUST_OUT" : "IN" });
-}
-
-async function save(tx: Tx, user: User, kind: ShopEntryKind, info: EntryInfo & { makerId?: string | null; variantId?: string | null; qty?: number | null; note: string }, moves: Move[]) {
-  const date = entryDate(info.date);
-  await startCounting(tx, moves);
-  await checkAvailable(tx, moves);
-  const entryFy = getFinancialYearLabel(date);
-  const key = `SHOP_ENTRY:${entryFy}`;
-  const { value: entryNo } = await tx.fiscalCounter.upsert({ where: { key }, create: { key, value: 1 }, update: { value: { increment: 1 } }, select: { value: true } });
-  const entry = await tx.shopEntry.create({
-    data: {
-      entryNo, entryFy, kind, date, makerId: info.makerId ?? null, variantId: info.variantId ?? null, qty: info.variantId ? info.qty : null,
-      billNo: text(info.billNo, 80), workerName: text(info.workerName, 120), notes: text(info.notes, 500), createdById: user.id,
-      moves: { create: moves.map((move, sortOrder) => ({ ...move, sortOrder })) },
-    },
-    select: { id: true, variantId: true, qty: true },
-  });
-  await postStock(tx, { ...entry, label: `Shop ${entryNo}`, date, actor: text(info.workerName, 120) ?? user.email ?? null, note: info.note }, moves, user);
-  return entry.id;
 }
 
 async function activeMaker(tx: Tx, id: string) {
@@ -238,6 +151,7 @@ type RejectTo = { to: "MAKER"; makerId: string } | { to: "SCRAP"; rawMaterialId:
 
 async function saveReject(tx: Tx, user: User, info: EntryInfo, input: { castingMasterId: string; place: Place; qty: number; weightKg: number; reason?: string | null } & RejectTo) {
   const casting = await activeCasting(tx, input.castingMasterId);
+  if (!COUNT_PLACES.includes(input.place)) throw new Error("Choose where the bad pieces are.");
   const qty = pieces(input.qty, "the bad pieces");
   const reason = text(input.reason, 200);
   if (input.to === "MAKER") {
@@ -296,6 +210,7 @@ export async function rejectPartAction(input: EntryInfo & { rawMaterialId: strin
 /** Sets a place to what was physically counted. */
 export async function countAction(input: EntryInfo & { castingMasterId?: string | null; rawMaterialId?: string | null; place: Place; counted: number }): Promise<ShopResult> {
   return run(async (tx, user) => {
+    if (!COUNT_PLACES.includes(input.place)) throw new Error("Choose where you counted.");
     let have: number, item: Pick<Move, "castingMasterId" | "rawMaterialId">, name: string;
     if (input.castingMasterId) {
       const casting = await activeCasting(tx, input.castingMasterId);
@@ -320,25 +235,57 @@ export async function countAction(input: EntryInfo & { castingMasterId?: string 
 
 // ---------------------------------------------------------------- Assembly
 
-export async function assembleAction(input: EntryInfo & { variantId: string; qty: number }): Promise<ShopResult> {
+type AssemblyInput = EntryInfo & { variantId: string; qty: number };
+
+/** Takes the counted parts of a product off the shelf. */
+async function takeParts(tx: Tx, input: AssemblyInput, qty: number, toPlace: "ASSEMBLY" | null) {
+  const bom = await tx.variantBom.findFirst({ where: { variantId: input.variantId, isActive: true }, select: { items: { select: { rawMaterialId: true, castingMasterId: true, qtyPerUnit: true } } } });
+  if (!bom?.items.length) throw new Error("Make a parts list for this product first.");
+  // Parts that are not counted in stock are left out, so they never hold up assembly.
+  const uncounted = await getUntrackedStockIds(tx, {
+    rawMaterialIds: bom.items.flatMap((item) => item.rawMaterialId ?? []), castingMasterIds: bom.items.flatMap((item) => item.castingMasterId ?? []),
+  });
+  const parts = new Map<string, Move>();
+  for (const { rawMaterialId, castingMasterId, qtyPerUnit } of bom.items) {
+    const id = rawMaterialId ?? castingMasterId;
+    if (!id || uncounted.rawMaterialIds.has(id) || uncounted.castingMasterIds.has(id)) continue;
+    const part = parts.get(id) ?? { rawMaterialId, castingMasterId, fromPlace: "STOCK", toPlace, qty: 0 };
+    part.qty = kg(part.qty + Number(qtyPerUnit) * qty);
+    parts.set(id, part);
+  }
+  return [...parts.values()];
+}
+
+/** Assembled in one go, without being started first. */
+export async function assembleAction(input: AssemblyInput): Promise<ShopResult> {
   return run(async (tx, user) => {
     const qty = pieces(input.qty, "how many were assembled");
-    const bom = await tx.variantBom.findFirst({ where: { variantId: input.variantId, isActive: true }, select: { items: { select: { rawMaterialId: true, castingMasterId: true, qtyPerUnit: true } } } });
-    if (!bom?.items.length) throw new Error("Make a parts list for this product first.");
-    // Parts that are not counted in stock are left out, so they never hold up assembly.
-    const uncounted = await getUntrackedStockIds(tx, {
-      rawMaterialIds: bom.items.flatMap((item) => item.rawMaterialId ?? []), castingMasterIds: bom.items.flatMap((item) => item.castingMasterId ?? []),
-    });
-    const parts = new Map<string, Move>();
-    for (const { rawMaterialId, castingMasterId, qtyPerUnit } of bom.items) {
-      const id = rawMaterialId ?? castingMasterId;
-      if (!id || uncounted.rawMaterialIds.has(id) || uncounted.castingMasterIds.has(id)) continue;
-      const part = parts.get(id) ?? { rawMaterialId, castingMasterId, fromPlace: "STOCK", qty: 0 };
-      part.qty = kg(part.qty + Number(qtyPerUnit) * qty);
-      parts.set(id, part);
-    }
-    const entryId = await save(tx, user, "ASSEMBLY", { ...input, qty, note: "Used in assembly" }, [...parts.values()]);
+    const entryId = await save(tx, user, "ASSEMBLY", { ...input, qty, note: "Used in assembly" }, await takeParts(tx, input, qty, null));
     return { entryId, message: `${qty} assembled and ready to sell.` };
+  });
+}
+
+/** Assembly can take days: the parts leave the shelf now, the product is ready when it is finished. */
+export async function startAssemblyAction(input: AssemblyInput): Promise<ShopResult> {
+  return run(async (tx, user) => {
+    const qty = pieces(input.qty, "how many are being assembled");
+    const entryId = await save(tx, user, "ASSEMBLY_START", { ...input, qty, note: "Taken for assembly" }, await takeParts(tx, input, qty, "ASSEMBLY"));
+    return { entryId, message: `${qty} now in assembly.` };
+  });
+}
+
+export async function finishAssemblyAction(input: AssemblyInput): Promise<ShopResult> {
+  return run(async (tx, user) => {
+    const qty = pieces(input.qty, "how many are finished");
+    return { entryId: await leaveAssembly(tx, user, { ...input, qty }, true), message: `${qty} finished and ready to sell.` };
+  });
+}
+
+/** Started by mistake, or to be made as another product. */
+export async function putBackAssemblyAction(input: AssemblyInput): Promise<ShopResult> {
+  return run(async (tx, user) => {
+    const qty = pieces(input.qty, "how many to put back");
+    return { entryId: await leaveAssembly(tx, user, { ...input, qty }, false), message: `Parts for ${qty} are back in stock.` };
   });
 }
 
@@ -351,12 +298,17 @@ export async function undoEntryAction(entryId: string): Promise<ShopResult> {
     if (entry.undoneAt) throw new Error("This entry is already undone.");
     const moves = entry.moves.map((move) => ({ rawMaterialId: move.rawMaterialId, castingMasterId: move.castingMasterId, fromPlace: move.fromPlace, toPlace: move.toPlace, qty: Number(move.qty) }));
     await checkAvailable(tx, moves.map((move) => ({ ...move, fromPlace: move.toPlace })), true);
-    if (entry.variantId && entry.qty) {
+    if (entry.kind === "ASSEMBLY_START" && entry.variantId) {
+      const job = (await getInAssembly(tx, entry.variantId)).get(entry.variantId);
+      const gone = moves.some((move) => (job?.parts.find((part) => part.rawMaterialId === move.rawMaterialId && part.castingMasterId === move.castingMasterId)?.qty ?? 0) < move.qty);
+      if ((job?.qty ?? 0) < (entry.qty ?? 0) || gone) throw new Error("Some of these are already finished or put back. Undo the later entry first.");
+    }
+    if (entry.variantId && entry.qty && FINISHES.includes(entry.kind)) {
       const balance = await tx.stockBalance.findUnique({ where: { productVariantId: entry.variantId }, select: { qtyOnHand: true } });
       if (Number(balance?.qtyOnHand ?? 0) < entry.qty) throw new Error("These products are already sold or sent out.");
     }
     await tx.shopEntry.update({ where: { id: entry.id }, data: { undoneAt: new Date(), undoneById: user.id } });
-    await postStock(tx, { id: entry.id, label: `Shop ${entry.entryNo}`, variantId: entry.variantId, qty: entry.qty, date: new Date(), actor: user.email ?? null, note: `entry ${entry.entryNo}` }, moves, user, true);
+    await postStock(tx, { id: entry.id, kind: entry.kind, label: `Shop ${entry.entryNo}`, variantId: entry.variantId, qty: entry.qty, date: new Date(), actor: user.email ?? null, note: `entry ${entry.entryNo}` }, moves, user, true);
     return { message: `Entry ${entry.entryNo} undone.` };
   });
 }

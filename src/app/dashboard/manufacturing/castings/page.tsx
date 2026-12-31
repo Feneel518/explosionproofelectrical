@@ -10,16 +10,16 @@ import { requirePagePermission } from "@/lib/check/permissions";
 import { catalogItemTitle } from "@/lib/products/catalogNames";
 import { prisma } from "@/lib/prisma/db";
 import { fmt, fmtDay, istToday } from "@/lib/shopfloor/format";
-import { emptyFloor, getCastings, getFloor, getWeightHistory } from "@/lib/shopfloor/queries";
+import { emptyFloor, getCastings, getFloor, getInAssembly, getWeightHistory } from "@/lib/shopfloor/queries";
 import { FLOOR_PLACES, weightChange } from "@/lib/shopfloor/rules";
 
 export const dynamic = "force-dynamic";
 
 export default async function CastingsPage() {
   const { user } = await requirePagePermission("production.read");
-  const [castings, history, floor, uses] = await Promise.all([
-    getCastings(), getWeightHistory(), getFloor(),
-    prisma.variantBomItem.findMany({ where: { castingMasterId: { not: null }, bom: { isActive: true } }, select: { castingMasterId: true, qtyPerUnit: true, bom: { select: { id: true, variant: { select: { variant: true, displayName: true, product: { select: { name: true, displayName: true } } } } } } } }),
+  const [castings, history, floor, started, uses] = await Promise.all([
+    getCastings(), getWeightHistory(), getFloor(), getInAssembly(),
+    prisma.variantBomItem.findMany({ where: { castingMasterId: { not: null }, bom: { isActive: true } }, select: { castingMasterId: true, qtyPerUnit: true, bom: { select: { id: true, variantId: true, variant: { select: { variant: true, displayName: true, product: { select: { name: true, displayName: true } } } } } } } }),
   ]);
   const canWrite = hasPermission(user, "production.write");
   const today = istToday();
@@ -39,13 +39,13 @@ export default async function CastingsPage() {
           const products = usedIn.get(casting.id) ?? [];
           const inSections = FLOOR_PLACES.reduce((sum, place) => sum + pieces[place], 0);
           return (
-            <Row key={casting.id} picture={<ItemPicture name={casting.name} photoUrl={casting.photoUrl} />} title={casting.name} note={`${fmt(pieces.STOCK)} in stock${inSections ? `, ${fmt(inSections)} in sections` : ""}`}
+            <Row key={casting.id} picture={<ItemPicture name={casting.name} photoUrl={casting.photoUrl} />} title={casting.name} note={`${fmt(pieces.STOCK)} in stock${inSections ? `, ${fmt(inSections)} in sections` : ""}${pieces.ASSEMBLY ? `, ${fmt(pieces.ASSEMBLY)} in assembly` : ""}`}
               figure={last ? `${fmt(last.perPiece)} kg` : "–"} figureNote={change && change.percent !== 0 ? <span className={change.alert ? "text-[#ffa6ad]" : undefined}>{Math.abs(change.percent)}% {change.percent > 0 ? "heavier" : "lighter"}</span> : "each, last lot"}
               actions={canWrite && <CastingMenu casting={casting} today={today} />}>
               <details className="mt-3 text-sm sm:pl-15">
                 <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">Used in {products.length} {products.length === 1 ? "product" : "products"}, {lots.length} {lots.length === 1 ? "lot" : "lots"} weighed</summary>
                 <div className="grid gap-8 pt-4 pb-2 lg:grid-cols-2">
-                  <div className="space-y-2"><h3 className="font-medium">Products</h3>{products.length ? <ul className="space-y-1.5">{products.map((row) => <li key={row.bom.id}><Link href={`/dashboard/manufacturing/bom/${row.bom.id}/edit`} className="text-muted-foreground hover:text-foreground hover:underline">{catalogItemTitle(row.bom.variant.product, row.bom.variant)}{Number(row.qtyPerUnit) !== 1 && ` × ${row.qtyPerUnit}`}</Link></li>)}</ul> : <p className="text-muted-foreground">Not in any parts list yet.</p>}</div>
+                  <div className="space-y-2"><h3 className="font-medium">Products</h3>{products.length ? <ul className="space-y-1.5">{products.map((row) => <li key={row.bom.id}><Link href={`/dashboard/manufacturing/bom/${row.bom.id}/edit`} className="text-muted-foreground hover:text-foreground hover:underline">{catalogItemTitle(row.bom.variant.product, row.bom.variant)}{Number(row.qtyPerUnit) !== 1 && ` × ${row.qtyPerUnit}`}</Link>{started.has(row.bom.variantId) && <span className="tabular-nums">, {fmt(started.get(row.bom.variantId)!.qty)} in assembly</span>}</li>)}</ul> : <p className="text-muted-foreground">Not in any parts list yet.</p>}</div>
                   <div className="space-y-2"><h3 className="font-medium">Weight of one piece</h3>{last ? <><WeightChart lots={lots} usual={casting.standardWeightKg} /><p className="text-muted-foreground">Last lot from {last.maker}, {fmtDay(last.date)}{casting.standardWeightKg ? `. Usual weight ${fmt(casting.standardWeightKg)} kg` : ""}.</p></> : <p className="text-muted-foreground">Shows after the first lot arrives.</p>}</div>
                 </div>
               </details>

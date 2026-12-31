@@ -51,7 +51,7 @@ export function Rows({ children }: { children: ReactNode }) {
 export function FlowStrip({ steps }: { steps: { href: string; icon: LucideIcon; label: string; value: string; note: string }[] }) {
   return (
     <nav aria-label="Where the material is" className="overflow-hidden rounded-xl border bg-card">
-      <ol className="grid grid-cols-2 md:grid-cols-3 2xl:grid-cols-6">
+      <ol className="grid grid-cols-2 md:grid-cols-4 2xl:grid-cols-7">
         {steps.map(({ href, icon: Icon, label, value, note }, index) => (
           <li key={label} className="-mr-px -mb-px border-r border-b">
             <Link href={href} className="block h-full p-5 hover:bg-white/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">

@@ -8,7 +8,7 @@ import { ProductVariantCombobox } from "@/components/dashboard/global/ProductVar
 import { Button } from "@/components/ui/button";
 import { addPartToProductsAction, saveCastingSetupAction } from "@/lib/actions/dashboard/manufacturing/shop/shopActions";
 import type { CastingInfo } from "@/lib/shopfloor/queries";
-import { FLOOR_PLACES, PLACE_LABEL, type Place } from "@/lib/shopfloor/rules";
+import { COUNT_PLACES, PLACE_LABEL, type Place } from "@/lib/shopfloor/rules";
 import { CountPieces } from "./SectionBoard";
 import { ActionDialog, BigNumber, Choice, MoreMenu, SaveButton, useShopAction, type Opener } from "./ui";
 
@@ -39,11 +39,14 @@ function CastingSetupForm({ casting, close }: { casting: CastingInfo; close: () 
 export function OpeningPiecesDialog({ casting, today, ...opener }: { casting: CastingInfo; today: string } & Opener) {
   return <ActionDialog {...opener} title={`Count ${casting.name}`} description="Choose where the pieces are lying, then enter how many you counted there.">{(close) => <OpeningPieces casting={casting} today={today} close={close} />}</ActionDialog>;
 }
+const PLACE_HINT: Partial<Record<Place, string>> = {
+  NEW: "Not machined or drilled yet", PAINT: "Machining and drilling both done", STOCK: "Painted, ready for assembly. This is the On Hand figure in Inventory",
+};
 function OpeningPieces({ casting, today, close }: { casting: CastingInfo; today: string; close: () => void }) {
   const [place, setPlace] = React.useState<Place | null>(null);
   return (
     <div className="space-y-5">
-      <Choice label="Where?" value={place} onChange={setPlace} options={[...FLOOR_PLACES, "STOCK" as const].map((value) => ({ value, label: PLACE_LABEL[value] }))} />
+      <Choice label="Where?" value={place} onChange={setPlace} options={COUNT_PLACES.map((value) => ({ value, label: PLACE_LABEL[value], sub: PLACE_HINT[value] }))} />
       {place && <CountPieces key={place} castingId={casting.id} place={place} today={today} close={close} />}
     </div>
   );

@@ -17,6 +17,7 @@ export function describeEntry(entry: BookEntry): { title: string; detail: string
   const metal = move?.rawMaterial?.companyItemName ?? "Metal";
   const who = entry.maker?.name ?? "";
   const qty = Number(move?.qty ?? 0);
+  const product = `${entry.qty} ${entry.variant ? catalogItemTitle(entry.variant.product, entry.variant) : "products"}`;
   const more = [entry.workerName, entry.billNo && `Bill ${entry.billNo}`, entry.notes].filter(Boolean).join(" · ");
   const text = (title: string, ...detail: (string | null | undefined | false)[]) => ({ title, detail: [...detail, more].filter(Boolean).join(" · ") });
   switch (entry.kind) {
@@ -28,7 +29,10 @@ export function describeEntry(entry: BookEntry): { title: string; detail: string
     case "REJECT": return move.castingMasterId
       ? text(`${fmt(qty)} bad ${casting} ${who ? `sent back to ${who}` : "spoiled in shop"}`, move.fromPlace && `from ${PLACE_LABEL[move.fromPlace]}`, move.reason)
       : text(`${fmt(qty)} damaged ${metal}`, move.reason);
-    case "ASSEMBLY": return text(`Assembled ${entry.qty} ${entry.variant ? catalogItemTitle(entry.variant.product, entry.variant) : "products"}`);
+    case "ASSEMBLY": return text(`Assembled ${product}`);
+    case "ASSEMBLY_START": return text(`Started assembling ${product}`);
+    case "ASSEMBLY_DONE": return text(`Finished assembling ${product}`);
+    case "ASSEMBLY_BACK": return text(`Put back from assembly: ${product}`);
     case "COUNT": return text(`${move.castingMasterId ? casting : metal} counted`, `${move.toPlace ? "+" : "−"}${fmt(qty)} at ${PLACE_LABEL[(move.toPlace ?? move.fromPlace)!]}`);
   }
 }

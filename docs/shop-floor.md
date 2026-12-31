@@ -7,7 +7,7 @@ Everything is under **Manufacturing** in the menu. The Overview shows where all 
 | Metal godown | Ingot and scrap stock, jalan %, bill weight checks |
 | Foundry & die holders | Give metal, receive castings, metal balance, monthly bill |
 | Sections | Machining, drilling and painting done, bad pieces |
-| Assembly | What can be made, short parts, assembling products |
+| Assembly | What can be made, what is in assembly by product and wattage, short parts |
 | Castings | Photos, weight of each lot, products that share a casting |
 | Shop book | All entries |
 
@@ -28,8 +28,10 @@ Everything is under **Manufacturing** in the menu. The Overview shows where all 
 - **His own metal:** his balance does not change. The bill adds his metal price. Outside vendors are always on their own metal.
 - **Machining and drilling** can be done in either order. Both are needed before painting, unless switched off for that casting.
 - **Weight alert:** a lot more than 5% from the usual weight is marked.
-- **Assembly** takes the parts out of stock and adds finished products.
-- **Invoice** takes finished products first. Parts are deducted only for pieces that were not entered in Assembly. An invoice is never refused for short parts; their stock goes below zero and needs a count.
+- **Inventory → Stock** lists every casting by place (machining and drilling, painting, in stock, in assembly) from the moment it is received. On Hand and Available below it count only pieces ready for assembly.
+- **Assembly** is by product and wattage. **Start** takes the parts out of stock and shows the pieces as in assembly. **Finished** adds them to finished products, and can be entered in parts. **Put back** returns the parts, for example to make another wattage. **⋯ → Already assembled** does both steps at once.
+- **A part goes bad in assembly:** enter it as bad from stock (Sections → Stock → Bad pieces, or Damaged part), because its replacement comes from there.
+- **Invoice** takes finished products first. Then it finishes the ones in assembly. Parts are deducted only for pieces that were not entered in Assembly. An invoice is never refused for short parts; their stock goes below zero and needs a count.
 - A part on a parts list cannot be issued for internal use in **Material issues**, because it would be deducted twice.
 
 - **Limited stock counting** (Superadmin → Inventory tracking): a metal is counted once it is added in Metal godown, and a casting from its first shop entry. Other parts not being counted never hold up assembly and are not deducted.
@@ -38,4 +40,4 @@ The older casting jobs remain at `/dashboard/manufacturing/casting-jobs`. Use on
 
 ## Rollout
 
-Apply `prisma/migrations/20261230100000_shop_floor/migration.sql` before deploying. It adds three tables, optional columns and new types. Existing rows are not changed.
+Apply `prisma/migrations/20261230100000_shop_floor/migration.sql` and `prisma/migrations/20261231090000_in_assembly/migration.sql` before deploying. They add three tables, optional columns and new types. Existing rows are not changed.

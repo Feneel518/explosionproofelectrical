@@ -1,6 +1,8 @@
 import { requirePagePermission as requirePermission } from "@/lib/check/permissions";
 import StockSummaryInfiniteTable from "@/components/dashboard/inventory/stock/StockSummaryInfiniteTable";
+import { CastingPlaces } from "@/components/dashboard/inventory/stock/CastingPlaces";
 import { prisma } from "@/lib/prisma/db";
+import { getCastingPlaces } from "@/lib/shopfloor/queries";
 
 export const dynamic = "force-dynamic";
 
@@ -34,7 +36,7 @@ export default async function Page() {
   });
   const threshold = settings?.lowStockThreshold ?? 0;
 
-  const [stockAgg, trackedItemsCount, rawMaterialCount, finishedGoodCount, castingCount, lowStockCount, mtdAgg] =
+  const [stockAgg, trackedItemsCount, rawMaterialCount, finishedGoodCount, castingCount, lowStockCount, mtdAgg, castingPlaces] =
     await Promise.all([
       prisma.stockBalance.aggregate({
         _sum: {
@@ -62,6 +64,7 @@ export default async function Page() {
           qtyOut: true,
         },
       }),
+      getCastingPlaces(),
     ]);
 
   const totalOnHand = Number(stockAgg._sum.qtyOnHand ?? 0);
@@ -120,6 +123,8 @@ export default async function Page() {
           <div className="text-2xl font-semibold">{lowStockCount}</div>
         </div>
       </div>
+
+      <CastingPlaces rows={castingPlaces} />
 
       <StockSummaryInfiniteTable monthLabel={monthLabel} threshold={Number(threshold)} />
     </div>

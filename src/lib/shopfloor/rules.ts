@@ -1,15 +1,17 @@
 /** Shop floor rules with no database access, so screens and actions agree and can be tested. */
 
-export type Place = "NEW" | "MACHINED" | "DRILLED" | "PAINT" | "STOCK";
+export type Place = "NEW" | "MACHINED" | "DRILLED" | "PAINT" | "STOCK" | "ASSEMBLY";
 export type Step = "MACHINING" | "DRILLING" | "PAINTING";
 export type Needs = { needsMachining: boolean; needsDrilling: boolean; needsPainting: boolean };
 export type MakerKind = "FOUNDRY" | "DIE_HOLDER" | "VENDOR";
 export type RateBasis = "KG" | "PIECE";
 
 export const FLOOR_PLACES: Place[] = ["NEW", "MACHINED", "DRILLED", "PAINT"];
+/** Places where pieces can be counted or rejected. Pieces in assembly belong to a product, so they are started, finished or put back instead. */
+export const COUNT_PLACES: Place[] = [...FLOOR_PLACES, "STOCK"];
 export const STEP_LABEL: Record<Step, string> = { MACHINING: "Machining", DRILLING: "Drilling", PAINTING: "Painting" };
 export const PLACE_LABEL: Record<Place, string> = {
-  NEW: "New castings", MACHINED: "Machined, not drilled", DRILLED: "Drilled, not machined", PAINT: "Ready to paint", STOCK: "In stock",
+  NEW: "New castings", MACHINED: "Machined, not drilled", DRILLED: "Drilled, not machined", PAINT: "Ready to paint", STOCK: "In stock", ASSEMBLY: "In assembly",
 };
 export const MAKER_LABEL: Record<MakerKind, string> = { FOUNDRY: "Foundry", DIE_HOLDER: "Die holder", VENDOR: "Outside vendor" };
 
@@ -84,4 +86,15 @@ export function canMake(all: { perUnit: number; inStock: number; counted?: boole
   const parts = all.filter((part) => part.counted !== false && part.perUnit > 0);
   if (!parts.length) return null;
   return Math.max(0, Math.min(...parts.map((part) => Math.floor(part.inStock / part.perUnit + 1e-9))));
+}
+
+export type HeldPart = { rawMaterialId: string | null; castingMasterId: string | null; qty: number };
+
+/** The parts that leave assembly with some of the pieces. The last pieces take whatever is left. */
+export function partsFor(held: HeldPart[], inAssembly: number, qty: number): HeldPart[] {
+  if (qty > inAssembly) throw new Error(`Only ${inAssembly} in assembly.`);
+  return held.map((part) => {
+    const share = (part.qty * qty) / inAssembly;
+    return { ...part, qty: qty === inAssembly ? part.qty : part.castingMasterId ? Math.round(share) : kg(share) };
+  }).filter((part) => part.qty > 0);
 }

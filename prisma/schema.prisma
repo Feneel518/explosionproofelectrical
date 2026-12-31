@@ -3025,6 +3025,9 @@ enum ShopEntryKind {
   REJECT
   ASSEMBLY
   COUNT
+  ASSEMBLY_START
+  ASSEMBLY_DONE
+  ASSEMBLY_BACK
 }
 
 /// Where a casting is lying on the shop floor. STOCK pieces are also held in stock_balances.
@@ -3034,6 +3037,7 @@ enum ShopPlace {
   DRILLED
   PAINT
   STOCK
+  ASSEMBLY
 }
 
 /// One saved action in the shop book. Entries are undone, never edited or deleted.

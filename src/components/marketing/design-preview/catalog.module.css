@@ -64,7 +64,8 @@
 .cardImage { --diagram-bg: var(--paper-2); position: relative; display: block; aspect-ratio: 5 / 4; margin: 8px 8px 0; border-radius: 20px; overflow: hidden; background: var(--paper-2); background-image: linear-gradient(rgb(255 255 255 / .045) 1px, transparent 1px), linear-gradient(90deg, rgb(255 255 255 / .045) 1px, transparent 1px); background-size: 24px 24px; }
 .figure { position: absolute; z-index: 3; left: 14px; right: 14px; top: 12px; display: flex; justify-content: space-between; gap: 10px; font: 500 10px var(--font-site-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .cardPhoto, .cardDrawing { position: absolute; inset: 0; display: grid; place-items: center; transition: opacity .5s var(--ease-out), transform .7s var(--ease-out); }
-.cardPhoto img { width: 74%; height: 74%; object-fit: contain; filter: drop-shadow(0 20px 26px rgb(13 16 19 / .16)); }
+.cardPhoto { padding-top: 4%; }
+.cardPhoto img { width: 86%; height: auto; aspect-ratio: 4 / 3; object-fit: contain; filter: drop-shadow(0 20px 26px rgb(13 16 19 / .16)); }
 .cardDrawing { padding: 14% 18% 10%; color: var(--ink); }
 .cardImage[data-has-image="true"] .cardDrawing { opacity: 0; }
 .card:hover .cardImage[data-has-image="true"] .cardPhoto { opacity: 0; transform: scale(.96); }
@@ -108,10 +109,11 @@
 .viewPill { position: absolute; inset: 0; border-radius: 999px; background: var(--ink); }
 .galleryPhoto, .galleryDrawing { position: absolute; inset: 64px 8% 48px; display: grid; place-items: center; }
 .galleryPhoto img { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 30px 40px rgb(13 16 19 / .16)); }
+.galleryPhoto { inset-inline: 0; grid-template: 100% / 100%; }
 .galleryDrawing { inset: 60px 6% 44px; color: var(--ink); }
 .galleryDrawing svg { max-height: 100%; }
 .thumbnails { display: flex; gap: 8px; margin-top: 10px; overflow-x: auto; padding: 2px; }
-.thumbnails button { flex-shrink: 0; width: 76px; height: 76px; padding: 8px; border: 1px solid var(--line-soft); border-radius: 14px; background: var(--card); cursor: pointer; }
+.thumbnails button { flex-shrink: 0; width: 76px; height: 76px; padding: 2px; border: 1px solid var(--line-soft); border-radius: 14px; background: var(--card); cursor: pointer; }
 .thumbnails button[aria-pressed="true"] { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
 .thumbnails img { width: 100%; height: 100%; object-fit: contain; }
 .productInfo { min-width: 0; padding-top: 12px; }

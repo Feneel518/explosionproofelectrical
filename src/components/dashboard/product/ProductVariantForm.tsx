@@ -383,7 +383,7 @@ const ProductVariantForm: FC<ProductVariantFormProps> = ({
                         })
                       }
                       label="Product photos"
-                      hint="Add 2 or 3 photos, one for each option you offer. Name them so you can pick the right one in a quotation."
+                      hint="Add 2 or 3 photos, one for each option you offer. Name them so you can pick the right one in a quotation. Use cut-out photos with a transparent background; the website matches their size and brightness by itself."
                       editPhotos
                     />
                   </FormControl>

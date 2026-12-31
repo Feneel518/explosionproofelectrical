@@ -11,6 +11,13 @@ function catalogDesign() {
   return hash.digest("hex").slice(0, 16);
 }
 
+// sharp 0.35 moved its files, so Next.js no longer finds the Linux image library it needs by itself.
+// The path must be the one next to sharp's own Linux file, which is where it looks.
+const catalogFiles = [
+  "./public/catalog/**/*", "./public/asset/**/*", "./public/marketing/**/*",
+  "./node_modules/.pnpm/@img+sharp-linux-x64@0.35*/node_modules/@img/sharp-libvips-linux-x64/lib/*",
+];
+
 const nextConfig: NextConfig = {
   env: { CATALOG_DESIGN: catalogDesign() },
   async redirects() {
@@ -30,8 +37,8 @@ const nextConfig: NextConfig = {
     "/api/quotations/*/pdf": ["./node_modules/@sparticuz/chromium/**/*", "./node_modules/playwright-core/**/*"],
     "/dashboard/sales/quotations/*": ["./node_modules/@sparticuz/chromium/**/*", "./node_modules/playwright-core/**/*"],
     "/quotations/*/view": ["./node_modules/@sparticuz/chromium/**/*", "./node_modules/playwright-core/**/*"],
-    "/api/catalog/pdf": ["./public/catalog/**/*", "./public/asset/**/*", "./public/marketing/**/*"],
-    "/api/cron/catalog": ["./public/catalog/**/*", "./public/asset/**/*", "./public/marketing/**/*"],
+    "/api/catalog/pdf": catalogFiles,
+    "/api/cron/catalog": catalogFiles,
   },
   images: {
     // Smallest modern format the browser accepts; optimised copies are cached for 31 days

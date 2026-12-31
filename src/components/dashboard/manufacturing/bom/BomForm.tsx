@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import React from "react";
 import { useRouter } from "nextjs-toploader/app";
@@ -22,6 +22,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { getPartsToCopyAction } from "@/lib/actions/dashboard/manufacturing/bom/getPartsToCopyAction";
 import { upsertVariantBomAction } from "@/lib/actions/dashboard/manufacturing/bom/upsertVariantBomAction";
 
 type BomLine = {
@@ -87,6 +88,23 @@ export default function BomForm({
     setLines((prev) =>
       prev.map((line, i) => (i === index ? { ...line, ...patch } : line)),
     );
+  };
+
+  /** Similar products share most parts, so a list can start from another one. */
+  const copyFrom = (otherVariantId: string) => {
+    start(async () => {
+      const parts = await getPartsToCopyAction(otherVariantId);
+      if (!parts.length) {
+        toast.error("That product has no parts list yet.");
+        return;
+      }
+      setLines((prev) => {
+        const kept = prev.filter((line) => line.rawMaterialId || line.castingMasterId);
+        const have = new Set(kept.map((line) => line.castingMasterId ?? line.rawMaterialId));
+        return [...kept, ...parts.filter((part) => !have.has(part.castingMasterId ?? part.rawMaterialId)).map((part) => ({ ...part, id: crypto.randomUUID() }))];
+      });
+      toast.success("Parts copied. Check them, then save.");
+    });
   };
 
   const onSubmit = () => {
@@ -209,6 +227,15 @@ export default function BomForm({
             </Button>
           </CardHeader>
           <CardContent className="space-y-4">
+            <div className="space-y-2 rounded-xl border border-dashed p-4">
+              <Label>Copy parts from a similar product</Label>
+              <ProductVariantCombobox
+                value={null}
+                onChange={(variant) => variant && copyFrom(variant.id)}
+                disabled={pending}
+                placeholder="Search a product that has a parts list"
+              />
+            </div>
             {lines.length === 0 ? (
               <div className="rounded-xl border border-dashed p-6 text-sm text-muted-foreground">
                 No BOM lines added yet.

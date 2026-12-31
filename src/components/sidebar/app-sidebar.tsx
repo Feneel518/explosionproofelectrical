@@ -96,16 +96,36 @@ const data: { navMain: NavigationGroup[] } = {
       icon: Factory,
       items: [
         {
-          title: "Manufacturing workflow",
+          title: "Overview",
           url: "/dashboard/manufacturing",
         },
         {
-          title: "Casting jobs",
-          url: "/dashboard/manufacturing/casting-jobs",
+          title: "Metal godown",
+          url: "/dashboard/manufacturing/metal",
         },
         {
-          title: "Casting masters",
-          url: "/dashboard/casting-masters",
+          title: "Foundry & die holders",
+          url: "/dashboard/manufacturing/foundry",
+        },
+        {
+          title: "Sections",
+          url: "/dashboard/manufacturing/sections",
+        },
+        {
+          title: "Assembly",
+          url: "/dashboard/manufacturing/assembly",
+        },
+        {
+          title: "Castings",
+          url: "/dashboard/manufacturing/castings",
+        },
+        {
+          title: "Shop book",
+          url: "/dashboard/manufacturing/book",
+        },
+        {
+          title: "Old casting jobs",
+          url: "/dashboard/manufacturing/casting-jobs",
         },
         {
           title: "Production planning",
@@ -116,7 +136,7 @@ const data: { navMain: NavigationGroup[] } = {
           url: "/dashboard/manufacturing/material-issues",
         },
         {
-          title: "Bill of materials (BOM)",
+          title: "Parts lists (BOM)",
           url: "/dashboard/manufacturing/bom",
         },
         {
@@ -213,6 +233,10 @@ const data: { navMain: NavigationGroup[] } = {
         {
           title: "Raw materials",
           url: "/dashboard/raw-materials",
+        },
+        {
+          title: "Casting items",
+          url: "/dashboard/casting-masters",
         },
         {
           title: "Inventory employees",

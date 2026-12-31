@@ -1,4 +1,4 @@
-﻿import {
+import {
   createSearchParamsCache,
   parseAsInteger,
   parseAsString,
@@ -24,6 +24,7 @@ export const STOCK_REFERENCE_TYPES = [
   "INVOICE",
   "DELIVERY_CHALLAN",
   "MANUAL_ADJUSTMENT",
+  "SHOP_ENTRY",
 ] as const;
 
 export const STOCK_ISSUE_TYPES = ["ALL", "INTERNAL_USE", "DIRECT_SALE"] as const;

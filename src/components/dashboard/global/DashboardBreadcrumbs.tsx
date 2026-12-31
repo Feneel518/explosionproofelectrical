@@ -14,6 +14,8 @@ import React, { FC } from "react";
 
 interface DashboardBreadcrumbsProps {}
 function titleize(seg: string) {
+  // Record ids mean nothing to people and wrap over the page on phones.
+  if (/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(seg)) return "Details";
   const s = decodeURIComponent(seg).replace(/[-_]+/g, " ").trim();
   return s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
 }
@@ -45,7 +47,8 @@ const DashboardBreadcrumbs: FC<DashboardBreadcrumbsProps> = ({}) => {
           return (
             <React.Fragment key={c.href}>
               <BreadcrumbItem
-                className={idx === 0 ? "hidden md:block" : undefined}>
+                // Phones have room for one name; the menu covers the rest.
+                className={isLast ? undefined : "hidden md:block"}>
                 {isLast ? (
                   <BreadcrumbPage className="text-xl font-thin">
                     {c.label}

@@ -15,11 +15,10 @@
 
 ## Purchase receipts and casting jobs
 
-Open **Manufacturing → Manufacturing workflow** to reach the purchasing, casting, stock, and BOM pages available to your account.
+Purchasing, casting, stock and BOM pages are in the sidebar. For making products, see [manufacturing](shop-floor.md).
 
 - On a finalized purchase order, choose **Create GRN** and record the actual weighed quantity. After a partial receipt, the PO shows the received and outstanding quantities. The next draft starts with the outstanding balance. **Continue GRN** reopens an existing draft.
-- For a supplier foundry or die holder, use **Manufacturing → Casting jobs**. Choose **Job Work**, select the supplier, and leave the payroll worker blank. Select a kilogram-stocked input and enter the weight issued. Enter the expected jalan percentage for each input when available.
-- For each casting receipt, enter the accepted pieces and their actual weight. Review any weight still outstanding before closing. Use **Close with jalan** only when all outstanding metal has been confirmed as casting loss. An open job can accept another partial receipt.
+- For foundry men, die holders and casting vendors, use **Manufacturing → Foundry & die holders**. The older casting jobs stay available at `/dashboard/manufacturing/casting-jobs` until they are closed.
 
 GRNs dated before the configured go-live date are blocked from stock posting. Retain those documents as historical purchase records outside the live stock ledger so their quantities are not counted twice.
 

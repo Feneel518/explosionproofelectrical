@@ -135,6 +135,22 @@ export async function finalizeMaterialIssueAction(id: string) {
     };
   }
 
+  // Parts on a product's parts list are deducted when that product is assembled or invoiced.
+  // Issuing them internally as well would deduct the same pieces twice.
+  if (issueType === "INTERNAL_USE") {
+    const listedParts = await prisma.variantBomItem.findMany({
+      where: { rawMaterialId: { in: rawMaterialIds.filter((id) => !untracked.rawMaterialIds.has(id)) }, bom: { isActive: true } },
+      distinct: ["rawMaterialId"],
+      select: { rawMaterial: { select: { companyItemName: true } } },
+    });
+    if (listedParts.length > 0) {
+      return {
+        ok: false as const,
+        message: `These parts are on a product's parts list, so stock is deducted when the product is assembled or invoiced: ${listedParts.map((part) => part.rawMaterial?.companyItemName).join(", ")}. Remove them from this issue. For damaged pieces, use Manufacturing → Assembly → Damaged part.`,
+      };
+    }
+  }
+
   // Hard rule: issued quantity cannot exceed current on-hand balance.
   // Enforced regardless of inventory negative-stock settings.
   const stockBalances = await prisma.stockBalance.findMany({

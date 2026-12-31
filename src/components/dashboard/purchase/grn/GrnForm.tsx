@@ -13,6 +13,7 @@ import { Calendar } from "@/components/ui/calendar";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { FileUpload } from "@/components/dashboard/global/FileUpload";
 import { Input } from "@/components/ui/input";
+import { billCheck } from "@/lib/shopfloor/rules";
 import {
   Popover,
   PopoverContent,
@@ -715,6 +716,33 @@ export default function GrnForm({
                             )
                           }
                         />
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="text-sm" htmlFor={`bill-qty-${item.id}`}>Bill weight / qty (optional)</label>
+                        <Input
+                          id={`bill-qty-${item.id}`}
+                          type="number"
+                          min={0}
+                          step="0.001"
+                          value={item.billQty ?? ""}
+                          onChange={(event) =>
+                            updateItem(
+                              index,
+                              "billQty",
+                              event.target.value === "" ? null : Number(event.target.value),
+                            )
+                          }
+                        />
+                        {(() => {
+                          const check = billCheck(item.qty, item.billQty, 0);
+                          if (!check) return null;
+                          return (
+                            <p className={check.difference < 0 ? "text-sm text-red-300" : "text-sm text-emerald-300"} role="status">
+                              {check.difference === 0 ? "Same as bill" : `${Math.abs(check.difference)} ${item.unit ?? ""} ${check.difference < 0 ? "less" : "more"} than bill (${Math.abs(check.percent)}%)`}
+                            </p>
+                          );
+                        })()}
                       </div>
 
                       <div className="space-y-1">

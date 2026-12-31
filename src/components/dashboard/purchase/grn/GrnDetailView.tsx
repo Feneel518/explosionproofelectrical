@@ -375,6 +375,7 @@ export default function GrnDetailView({ grn }: { grn: any }) {
                 </div>
                 <div className="mt-2 grid gap-2 text-sm md:grid-cols-3 xl:grid-cols-6">
                   <InfoInline label="Qty" value={item.qty} />
+                  {item.billQty != null && <InfoInline label="Bill weight / qty" value={item.billQty} />}
                   <InfoInline label="Unit" value={item.unit || "-"} />
                   <InfoInline
                     label="Base Unit Cost"

@@ -1,0 +1,77 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const { load } = require('./test-loader.cjs');
+const { afterJalan, billCheck, canMake, castingAmount, nextPlace, placeFor, stepsAt, weightChange } = load('src/lib/shopfloor/rules');
+const all = { needsMachining: true, needsDrilling: true, needsPainting: true };
+
+test('jalan leaves the castings a foundry man owes', () => {
+  assert.deepEqual(afterJalan(100, 3), { burnt: 3, usable: 97 });
+  assert.deepEqual(afterJalan(100, 5), { burnt: 5, usable: 95 });
+  assert.deepEqual(afterJalan(33.333, 3), { burnt: 1, usable: 32.333 });
+});
+
+test('machining and drilling work in either order, and both come before paint', () => {
+  assert.deepEqual(stepsAt('NEW'), ['MACHINING', 'DRILLING']);
+  assert.equal(nextPlace('NEW', 'MACHINING', all), 'MACHINED');
+  assert.equal(nextPlace('MACHINED', 'DRILLING', all), 'PAINT');
+  assert.equal(nextPlace('NEW', 'DRILLING', all), 'DRILLED');
+  assert.equal(nextPlace('DRILLED', 'MACHINING', all), 'PAINT');
+  assert.equal(nextPlace('PAINT', 'PAINTING', all), 'STOCK');
+  assert.throws(() => nextPlace('MACHINED', 'MACHINING', all), /cannot be done/);
+  assert.throws(() => nextPlace('NEW', 'PAINTING', all), /cannot be done/);
+});
+
+test('castings skip work they do not need', () => {
+  const fresh = { machined: false, drilled: false };
+  assert.equal(placeFor(all, fresh), 'NEW');
+  assert.equal(placeFor({ ...all, needsMachining: false }, fresh), 'MACHINED');
+  assert.equal(placeFor({ ...all, needsDrilling: false }, fresh), 'DRILLED');
+  assert.equal(placeFor({ needsMachining: false, needsDrilling: false, needsPainting: true }, fresh), 'PAINT');
+  assert.equal(placeFor({ needsMachining: false, needsDrilling: false, needsPainting: false }, fresh), 'STOCK');
+  assert.equal(nextPlace('MACHINED', 'DRILLING', { ...all, needsPainting: false }), 'STOCK');
+});
+
+test('weights are compared with the bill and with the usual casting', () => {
+  assert.deepEqual(billCheck(990, 1000, 1), { difference: -10, percent: -1, within: true });
+  assert.equal(billCheck(989.9, 1000, 1).within, false);
+  assert.equal(billCheck(990, null, 1), null);
+  assert.deepEqual(weightChange(1.06, 1), { percent: 6, alert: true });
+  assert.deepEqual(weightChange(0.96, 1), { percent: -4, alert: false });
+  assert.equal(weightChange(1, null), null);
+});
+
+test('makers are paid by weight or piece, plus their own metal', () => {
+  assert.equal(castingAmount(20, 10, { ownMaterial: false, rateBasis: 'KG', rate: 35, materialRatePerKg: 0 }).total, 350);
+  assert.deepEqual(castingAmount(20, 10, { ownMaterial: true, rateBasis: 'KG', rate: 35, materialRatePerKg: 200 }), { work: 350, material: 2000, total: 2350 });
+  assert.equal(castingAmount(20, 0, { ownMaterial: true, rateBasis: 'PIECE', rate: 400, materialRatePerKg: 0 }).total, 8000);
+});
+
+test('the scarcest part limits how many can be made', () => {
+  assert.equal(canMake([{ perUnit: 1, inStock: 9 }, { perUnit: 2, inStock: 7 }]), 3);
+  assert.equal(canMake([{ perUnit: 1, inStock: -2 }]), 0);
+  assert.equal(canMake([]), 0);
+  assert.equal(canMake([{ perUnit: 0.5, inStock: 2 }]), 4);
+  assert.equal(canMake([{ perUnit: 1, inStock: 5, counted: true }, { perUnit: 4, inStock: 0, counted: false }]), 5);
+  assert.equal(canMake([{ perUnit: 1, inStock: 0, counted: false }]), null);
+});
+
+test('a monthly statement adds up to the closing balance and leaves out undone entries', () => {
+  const { makerStatement } = load('src/lib/shopfloor/statement');
+  const move = extra => ({ castingMasterId: null, castingMaster: null, qty: 0, weightKg: null, accountKg: 0, ownMaterial: false, rateBasis: null, rate: null, materialRatePerKg: null, amount: 0, ...extra });
+  const casting = extra => move({ castingMasterId: 'c', castingMaster: { castingItemName: 'Cover' }, rateBasis: 'KG', rate: 40, ...extra });
+  const entry = (kind, day, moves, undoneAt = null) => ({ kind, date: new Date(`2026-12-${day}T12:00:00+05:30`), undoneAt, moves });
+  const start = new Date('2026-12-05T00:00:00+05:30'), end = new Date('2026-12-28T00:00:00+05:30');
+  const result = makerStatement([
+    entry('METAL_GIVEN', '01', [move({ qty: 100, weightKg: 100, accountKg: 97 })]),
+    entry('METAL_GIVEN', '10', [move({ qty: 100, weightKg: 100, accountKg: 95 })]),
+    entry('METAL_RETURNED', '11', [move({ qty: 10, weightKg: 10, accountKg: -9.5 })]),
+    entry('CASTINGS_IN', '12', [casting({ qty: 20, weightKg: 30, accountKg: -30, amount: 1200 })]),
+    entry('CASTINGS_IN', '13', [casting({ qty: 20, weightKg: 30, accountKg: -30, amount: 1200 })], new Date()),
+    entry('REJECT', '14', [casting({ qty: 2, weightKg: 3, accountKg: 3, amount: -120 })]),
+    entry('BALANCE_SET', '29', [move({ accountKg: -5 })]),
+  ], start, end);
+  assert.deepEqual([result.opening, result.given, result.jalan, result.returned, result.received, result.rejected, result.closing], [97, 100, 4.5, 10, 30, 3, 155.5]);
+  assert.equal(result.balance, 150.5);
+  assert.equal(result.total, 1080);
+  assert.deepEqual(result.lines.map(line => [line.rejected, line.qty, line.amount]), [[false, 20, 1200], [true, 2, -120]]);
+});

@@ -1,5 +1,6 @@
 "use server";
 
+import { billCheck } from "@/lib/shopfloor/rules";
 import { lockStockEntity } from "@/lib/helpers/inventory/lockStockEntity";
 import { requireInventoryAccess } from "@/lib/check/inventoryAccess";
 import { postStockMovement } from "@/lib/helpers/inventory/postStockMovement";
@@ -174,6 +175,7 @@ export async function finalizeGrnAction(id: string) {
       hsnCode: item.hsnCode ?? null,
       unit: item.unit ?? "Nos",
       qty,
+      billQty: toNumber(item.billQty, 0) > 0 ? Number(toNumber(item.billQty).toFixed(3)) : null,
       unitCost,
       discountPercent,
       grossAmount,
@@ -189,13 +191,29 @@ export async function finalizeGrnAction(id: string) {
   );
   const existingRawMaterials = await prisma.rawMaterial.findMany({
     where: { id: { in: rawMaterialIds } },
-    select: { id: true },
+    select: { id: true, companyItemName: true, weightTolerancePercent: true },
   });
   if (existingRawMaterials.length !== rawMaterialIds.length) {
     return {
       ok: false as const,
       message: "One or more selected raw materials do not exist.",
     };
+  }
+
+  // Weight outside the allowed difference can be accepted, but someone has to say why.
+  if (!draft.header.remarks?.trim()) {
+    for (const item of preparedItems) {
+      const material = existingRawMaterials.find((row) => row.id === item.rawMaterialId);
+      if (material?.weightTolerancePercent == null) continue;
+      const allowed = Number(material.weightTolerancePercent);
+      const check = billCheck(item.qty, item.billQty, allowed);
+      if (check && !check.within) {
+        return {
+          ok: false as const,
+          message: `${material.companyItemName}: our weight is ${Math.abs(check.difference)} ${item.unit} ${check.difference < 0 ? "less" : "more"} than the bill (${Math.abs(check.percent)}%). Only ${allowed}% is allowed. Write in Remarks why you are accepting it.`,
+        };
+      }
+    }
   }
 
   const receivedAt = toDateOrNull(draft.header.receivedAt) ?? new Date();
@@ -361,6 +379,7 @@ export async function finalizeGrnAction(id: string) {
           hsnCode: item.hsnCode,
           unit: item.unit,
           qty: item.qty,
+          billQty: item.billQty,
           unitCost: item.unitCost,
           discountPercent: item.discountPercent,
           grossAmount: item.grossAmount,

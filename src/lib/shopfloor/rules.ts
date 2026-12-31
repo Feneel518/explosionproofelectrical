@@ -1,0 +1,87 @@
+/** Shop floor rules with no database access, so screens and actions agree and can be tested. */
+
+export type Place = "NEW" | "MACHINED" | "DRILLED" | "PAINT" | "STOCK";
+export type Step = "MACHINING" | "DRILLING" | "PAINTING";
+export type Needs = { needsMachining: boolean; needsDrilling: boolean; needsPainting: boolean };
+export type MakerKind = "FOUNDRY" | "DIE_HOLDER" | "VENDOR";
+export type RateBasis = "KG" | "PIECE";
+
+export const FLOOR_PLACES: Place[] = ["NEW", "MACHINED", "DRILLED", "PAINT"];
+export const STEP_LABEL: Record<Step, string> = { MACHINING: "Machining", DRILLING: "Drilling", PAINTING: "Painting" };
+export const PLACE_LABEL: Record<Place, string> = {
+  NEW: "New castings", MACHINED: "Machined, not drilled", DRILLED: "Drilled, not machined", PAINT: "Ready to paint", STOCK: "In stock",
+};
+export const MAKER_LABEL: Record<MakerKind, string> = { FOUNDRY: "Foundry", DIE_HOLDER: "Die holder", VENDOR: "Outside vendor" };
+
+/** A casting more than this far from its usual weight is pointed out. */
+export const WEIGHT_ALERT_PERCENT = 5;
+export const DEFAULT_JALAN = { ingot: 3, scrap: 5 };
+export const DEFAULT_BILL_TOLERANCE = 1;
+
+export const kg = (value: number) => Math.round((value + Number.EPSILON) * 1000) / 1000;
+export const money = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
+
+/** Metal the maker owes us in castings, after what burns away while melting. */
+export function afterJalan(weightKg: number, jalanPercent: number) {
+  const burnt = kg((weightKg * jalanPercent) / 100);
+  return { burnt, usable: kg(weightKg - burnt) };
+}
+
+/** The first place a casting has work waiting, given what is already done. */
+export function placeFor(needs: Needs, done: { machined: boolean; drilled: boolean }): Place {
+  const machine = needs.needsMachining && !done.machined;
+  const drill = needs.needsDrilling && !done.drilled;
+  if (machine && drill) return "NEW";
+  // One of the two left: the place says which one is already done.
+  if (drill) return "MACHINED";
+  if (machine) return "DRILLED";
+  return needs.needsPainting ? "PAINT" : "STOCK";
+}
+
+export function stepsAt(place: Place): Step[] {
+  switch (place) {
+    case "NEW": return ["MACHINING", "DRILLING"];
+    case "MACHINED": return ["DRILLING"];
+    case "DRILLED": return ["MACHINING"];
+    case "PAINT": return ["PAINTING"];
+    default: return [];
+  }
+}
+
+/** Where pieces go once a step is done. Machining and drilling can happen in either order. */
+export function nextPlace(place: Place, step: Step, needs: Needs): Place {
+  if (!stepsAt(place).includes(step)) throw new Error(`${STEP_LABEL[step]} cannot be done on these pieces.`);
+  if (step === "PAINTING") return "STOCK";
+  return placeFor(needs, { machined: step === "MACHINING" || place === "MACHINED", drilled: step === "DRILLING" || place === "DRILLED" });
+}
+
+export function weightChange(actualPerPiece: number, usualPerPiece: number | null | undefined) {
+  if (!usualPerPiece || usualPerPiece <= 0 || actualPerPiece <= 0) return null;
+  const percent = Math.round(((actualPerPiece - usualPerPiece) / usualPerPiece) * 1000) / 10;
+  return { percent, alert: Math.abs(percent) > WEIGHT_ALERT_PERCENT };
+}
+
+/** Compares our weight with the supplier's bill. */
+export function billCheck(ourQty: number, billQty: number | null | undefined, tolerancePercent: number) {
+  if (!billQty || billQty <= 0) return null;
+  const difference = kg(ourQty - billQty);
+  const percent = Math.round((difference / billQty) * 10000) / 100;
+  return { difference, percent, within: Math.abs((difference / billQty) * 100) <= tolerancePercent + 1e-9 };
+}
+
+export type CastingTerms = { ownMaterial: boolean; rateBasis: RateBasis; rate: number; materialRatePerKg: number };
+
+/** What we owe for accepted castings: his work, plus his metal when he used his own. */
+export function castingAmount(qty: number, weightKg: number, terms: CastingTerms) {
+  const work = money((terms.rateBasis === "KG" ? weightKg : qty) * terms.rate);
+  const material = terms.ownMaterial ? money(weightKg * terms.materialRatePerKg) : 0;
+  return { work, material, total: money(work + material) };
+}
+
+/** How many finished products the parts in stock can make. Null when none of the parts are counted, so nothing limits it. */
+export function canMake(all: { perUnit: number; inStock: number; counted?: boolean }[]): number | null {
+  if (!all.length) return 0;
+  const parts = all.filter((part) => part.counted !== false && part.perUnit > 0);
+  if (!parts.length) return null;
+  return Math.max(0, Math.min(...parts.map((part) => Math.floor(part.inStock / part.perUnit + 1e-9))));
+}

@@ -183,20 +183,29 @@ test('a linked GRN posts the scale weight and rejects items outside its PO', asy
   assert.equal(movements.length, 1);
 });
 
-test('manufacturing links match the operator’s dashboard access', async () => {
+test('manufacturing overview offers entry buttons only to operators who can write', async () => {
   const { renderToStaticMarkup } = require('react-dom/server');
-  const { default: Manufacturing } = load('src/app/dashboard/manufacturing/page', {
-    '@/lib/check/permissions': { requirePagePermission: async required => {
-      assert.equal(required, 'production.read');
-      return { user: { email: 'production@example.test', emailVerified: true } };
-    } },
-    '@/lib/check/permissionPolicy': { hasPermission: (_, permission) => ['production.read', 'master.read'].includes(permission) },
-  });
-  const html = renderToStaticMarkup(await Manufacturing());
-  assert.match(html, /href="\/dashboard\/manufacturing\/casting-jobs"/);
-  assert.match(html, /href="\/dashboard\/casting-masters"/);
-  assert.doesNotMatch(html, /href="\/dashboard\/(purchase|inventory|sales)\//);
+  const none = async () => [];
+  const render = async granted => {
+    const { default: Manufacturing } = load('src/app/dashboard/manufacturing/page', {
+      '@/lib/check/permissions': { requirePagePermission: async required => {
+        assert.equal(required, 'production.read');
+        return { user: { email: 'production@example.test', emailVerified: true } };
+      } },
+      '@/lib/check/permissionPolicy': { hasPermission: (_, permission) => granted.includes(permission) },
+      '@/lib/shopfloor/queries': { getMetals: async () => [{ id: 'm', name: 'Ingot', inStock: 10, jalanPercent: 3, tolerancePercent: 2 }], getMakerBalances: async () => new Map(), getFloor: async () => new Map(), getBuildables: none },
+      '@/components/dashboard/manufacturing/shop/MetalForms': { MetalMoveDialog: () => 'Metal given to foundry' },
+      '@/components/dashboard/manufacturing/shop/EntryList': { EntryList: () => null },
+      '@/lib/prisma/db': { prisma: { castingMaker: { findMany: async () => [{ id: 'f', name: 'Foundry', kind: 'FOUNDRY' }] }, shopEntry: { findMany: none } } },
+    });
+    return renderToStaticMarkup(await Manufacturing());
+  };
+  const viewer = await render(['production.read']);
+  assert.match(viewer, /href="\/dashboard\/manufacturing\/metal"/);
+  assert.doesNotMatch(viewer, /Metal given to foundry|Castings came/);
+  assert.match(await render(['production.read', 'production.write']), /Metal given to foundry.*Castings came/s);
 });
+
 function meetTwo() {
   let count = 0, release;
   const ready = new Promise(resolve => { release = resolve; });

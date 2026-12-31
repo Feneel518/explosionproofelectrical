@@ -565,6 +565,12 @@ model RawMaterial {
   trackStock                Boolean                               @default(false)
   stockTrackingStartedAt    DateTime?
 
+  // Casting metal only: metal that burns away while melting, and the weight difference allowed against the supplier bill.
+  jalanPercent           Decimal? @db.Decimal(5, 2)
+  weightTolerancePercent Decimal? @db.Decimal(5, 2)
+
+  shopMoves ShopMove[]
+
   preferredSupplierId String?
   preferredSupplier   Supplier? @relation(fields: [preferredSupplierId], references: [id], onDelete: SetNull)
 
@@ -620,6 +626,14 @@ model CastingMaster {
   // Used only when InventorySetting.trackingMode = SELECTED
   trackStock             Boolean   @default(false)
   stockTrackingStartedAt DateTime?
+
+  // Work this casting needs before it can be stocked for assembly.
+  needsMachining Boolean @default(true)
+  needsDrilling  Boolean @default(true)
+  needsPainting  Boolean @default(true)
+  photoUrl       String?
+
+  shopMoves ShopMove[]
 
   status CastingMasterStatus @default(ACTIVE)
 
@@ -851,6 +865,7 @@ model ProductVariant {
   materialIssueItems   MaterialIssueItem[]
   stockAdjustmentItems StockAdjustmentItem[]
   stockBalance         StockBalance?
+  shopEntries ShopEntry[]
   stockLedgerEntries   StockLedger[]
 
   @@unique([productId, variant])
@@ -2009,6 +2024,7 @@ enum StockReferenceType {
   INVOICE
   DELIVERY_CHALLAN
   MANUAL_ADJUSTMENT
+  SHOP_ENTRY
 }
 
 enum WebsiteVisitSourceType {
@@ -2108,6 +2124,8 @@ model GoodsReceiptNoteItem {
   unit             String?
 
   qty Decimal @default(1) @db.Decimal(14, 3)
+  // Weight or quantity written on the supplier bill, when checked against ours.
+  billQty Decimal? @db.Decimal(14, 3)
 
   unitCost          Decimal @default(0) @db.Decimal(12, 2)
   discountPercent   Decimal @default(0) @db.Decimal(5, 2)
@@ -2965,4 +2983,128 @@ model EmailOutbox {
   @@index([status, nextAttemptAt])
   @@index([campaignId, status])
   @@map("email_outbox")
+}
+
+enum CastingMakerKind {
+  FOUNDRY
+  DIE_HOLDER
+  VENDOR
+}
+
+enum CastingRateBasis {
+  KG
+  PIECE
+}
+
+/// Who makes castings: our contract foundry men, die holders and outside vendors.
+model CastingMaker {
+  id        String   @id @default(uuid())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  name        String
+  kind        CastingMakerKind
+  phone       String?
+  rateBasis   CastingRateBasis @default(KG)
+  defaultRate Decimal          @default(0) @db.Decimal(10, 2)
+  isActive    Boolean          @default(true)
+  createdById String?
+  updatedById String?
+
+  entries ShopEntry[]
+
+  @@map("casting_makers")
+}
+
+enum ShopEntryKind {
+  METAL_GIVEN
+  METAL_RETURNED
+  BALANCE_SET
+  CASTINGS_IN
+  WORK
+  REJECT
+  ASSEMBLY
+  COUNT
+}
+
+/// Where a casting is lying on the shop floor. STOCK pieces are also held in stock_balances.
+enum ShopPlace {
+  NEW
+  MACHINED
+  DRILLED
+  PAINT
+  STOCK
+}
+
+/// One saved action in the shop book. Entries are undone, never edited or deleted.
+model ShopEntry {
+  id        String   @id @default(uuid())
+  createdAt DateTime @default(now())
+
+  entryNo Int
+  entryFy String
+  kind    ShopEntryKind
+  date    DateTime
+
+  makerId    String?
+  maker      CastingMaker?   @relation(fields: [makerId], references: [id], onDelete: Restrict)
+  variantId  String?
+  variant    ProductVariant? @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  qty        Int?
+  billNo     String?
+  workerName String?
+  notes      String?
+
+  createdById String?
+  undoneAt    DateTime?
+  undoneById  String?
+
+  moves ShopMove[]
+
+  @@unique([entryFy, entryNo])
+  @@index([kind, date])
+  @@index([makerId, date])
+  @@index([variantId])
+  @@map("shop_entries")
+}
+
+model ShopMove {
+  id        String @id @default(uuid())
+  sortOrder Int    @default(0)
+
+  entryId String
+  entry   ShopEntry @relation(fields: [entryId], references: [id], onDelete: Restrict)
+
+  rawMaterialId   String?
+  rawMaterial     RawMaterial?   @relation(fields: [rawMaterialId], references: [id], onDelete: Restrict)
+  castingMasterId String?
+  castingMaster   CastingMaster? @relation(fields: [castingMasterId], references: [id], onDelete: Restrict)
+
+  // Pieces moving between places. An empty side is outside the shop: a maker, the scrap, or a finished product.
+  fromPlace ShopPlace?
+  toPlace   ShopPlace?
+  qty       Decimal    @default(0) @db.Decimal(14, 3)
+  weightKg  Decimal?   @db.Decimal(14, 3)
+
+  // Effect on the metal the maker is holding, after jalan.
+  jalanPercent Decimal? @db.Decimal(5, 2)
+  accountKg    Decimal  @default(0) @db.Decimal(14, 3)
+
+  // Checked at the gate and handed straight back.
+  rejectedQty      Int      @default(0)
+  rejectedWeightKg Decimal? @db.Decimal(14, 3)
+
+  // What we owe the maker. Negative when a later reject is deducted.
+  ownMaterial       Boolean           @default(false)
+  rateBasis         CastingRateBasis?
+  rate              Decimal?          @db.Decimal(10, 2)
+  materialRatePerKg Decimal?          @db.Decimal(10, 2)
+  amount            Decimal           @default(0) @db.Decimal(14, 2)
+
+  reason String?
+
+  @@index([entryId, sortOrder])
+  @@index([castingMasterId])
+  @@index([rawMaterialId])
+  @@map("shop_moves")
 }

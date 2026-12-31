@@ -388,6 +388,12 @@ export default async function Page({
                             href={`/dashboard/manufacturing/casting-jobs/${row.referenceId}`}>
                             {row.referenceNo || row.referenceId}
                           </Link>
+                        ) : row.referenceType === "SHOP_ENTRY" ? (
+                          <Link
+                            className="hover:underline"
+                            href={`/dashboard/manufacturing/book?entry=${row.referenceId}`}>
+                            {row.referenceNo || row.referenceId}
+                          </Link>
                         ) : row.referenceType === "INVOICE" ? (
                           <Link
                             className="hover:underline"

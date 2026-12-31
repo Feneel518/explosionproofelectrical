@@ -1,4 +1,4 @@
-﻿"use server";
+"use server";
 
 import { requirePermission } from "@/lib/check/permissions";
 import { getFinancialYearLabel } from "@/lib/helpers/globalHelpers/financialYear";
@@ -32,6 +32,8 @@ export type GrnDraftData = {
     hsnCode?: string | null;
     unit?: string | null;
     qty: number;
+    /** Quantity on the supplier bill, when checked against ours. */
+    billQty?: number | null;
     unitCost: number;
     discountPercent: number;
     grossAmount: number;

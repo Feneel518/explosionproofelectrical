@@ -6,6 +6,7 @@ import { withSerializableRetry } from "@/lib/prisma/withSerializableRetry";
 
 import { requirePermission } from "@/lib/check/permissions";
 import { formatInvoiceNumber } from "@/lib/invoices/firm";
+import { postInvoiceFinishedGoods } from "@/lib/helpers/inventory/postInvoiceFinishedGoods";
 import { postStockMovement } from "@/lib/helpers/inventory/postStockMovement";
 import { prisma } from "@/lib/prisma/db";
 
@@ -284,6 +285,17 @@ export const finalizeInvoiceAction = async (id: string) => {
         ),
       );
 
+      // Finished pieces are taken first. Their parts were used when they were assembled.
+      const alreadyMade = await postInvoiceFinishedGoods(tx, {
+        invoiceId: invoice.id,
+        referenceNo,
+        salesOrderId: invoice.salesOrderId ?? null,
+        items: preparedItems,
+        movementDate,
+        actorName: session.user.email || null,
+        createdById: session.user.id,
+      });
+
       const bomRows =
         variantIds.length > 0
           ? await tx.variantBom.findMany({
@@ -317,12 +329,16 @@ export const finalizeInvoiceAction = async (id: string) => {
         const bom = bomByVariantId.get(item.variantId);
         if (!bom || !bom.items?.length) continue;
 
+        const itemQty = Math.max(0, Math.trunc(Number(item.qty || 0)));
+        const madeQty = Math.min(itemQty, alreadyMade.get(item.variantId) ?? 0);
+        alreadyMade.set(item.variantId, (alreadyMade.get(item.variantId) ?? 0) - madeQty);
+
         for (const bomItem of bom.items) {
           const qtyPerUnit = Math.max(0, Number(bomItem.qtyPerUnit || 0));
           if (qtyPerUnit <= 0) continue;
 
           const consumeQty =
-            Math.round(qtyPerUnit * Math.max(0, Math.trunc(Number(item.qty || 0))) * 1000) / 1000;
+            Math.round(qtyPerUnit * (itemQty - madeQty) * 1000) / 1000;
           if (consumeQty <= 0) continue;
 
           if (

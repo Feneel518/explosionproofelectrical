@@ -10,7 +10,8 @@ async function main() {
   const products = await (process.argv.includes("--neon-http") ? readCatalogOverNeonHttp() : getCatalogPdfProducts());
   if (!products.length) throw new Error("No published products available for export.");
   console.log(`Exporting ${products.length} products and ${products.reduce((sum, p) => sum + p.variants.length, 0)} variants...`);
-  const pdf = await renderCatalogPdf(products);
+  const { pdf, complete } = await renderCatalogPdf(products);
+  if (!complete) console.warn("Some product photos could not be loaded. Export again before printing.");
   const filename = path.resolve("output/pdf/ExEC-Product-Catalog.pdf");
   await mkdir(path.dirname(filename), { recursive: true });
   await writeFile(filename, pdf);

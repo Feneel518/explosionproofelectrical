@@ -1,3 +1,5 @@
+import { Button } from "@/components/ui/button";
+import Link from "next/link";
 import { requirePagePermission as requirePermission } from "@/lib/check/permissions";
 import ProductsTable from "@/components/dashboard/product/ProductsTable";
 import {
@@ -72,6 +74,9 @@ const page: FC<pageProps> = async ({ searchParams }) => {
             Manage products, variants, drawings and stuff.
           </p>
         </div>
+        <Button asChild variant="outline">
+          <Link href="/dashboard/products/catalog">Catalog PDF</Link>
+        </Button>
       </div>
 
       <ProductsTable

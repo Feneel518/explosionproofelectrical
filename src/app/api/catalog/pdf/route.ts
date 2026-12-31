@@ -1,26 +1,18 @@
-import { getCatalogPdfProducts } from "@/lib/marketing/catalog";
-import { renderCatalogPdf } from "@/lib/marketing/catalogPdf";
+import { CATALOG_PDF_NAME, getCatalogPdf } from "@/lib/marketing/catalogPdfFile";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 120;
+export const maxDuration = 300;
 
-// Coalesce concurrent downloads within this instance without retaining stale catalog data.
-let pending: Promise<Buffer> | undefined;
 export async function GET() {
   try {
-    if (!pending) {
-      pending = getCatalogPdfProducts().then((products) => {
-        if (!products.length) throw new Error("EMPTY_CATALOG");
-        return renderCatalogPdf(products);
-      }).finally(() => { pending = undefined; });
-    }
-    const pdf = await pending;
-    return new Response(new Uint8Array(pdf), {
+    const { body, size } = await getCatalogPdf();
+    // Sent as a stream: the print-quality file may be larger than the host's limit for a single reply.
+    return new Response(body, {
       headers: {
         "Content-Type": "application/pdf",
-        "Content-Disposition": 'attachment; filename="ExEC-Product-Catalog.pdf"',
-        "Content-Length": String(pdf.length),
+        "Content-Disposition": `attachment; filename="${CATALOG_PDF_NAME}"`,
+        "Content-Length": String(size),
         "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff",
         "X-Robots-Tag": "noindex, follow",

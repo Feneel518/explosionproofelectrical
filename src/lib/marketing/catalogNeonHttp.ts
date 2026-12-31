@@ -31,6 +31,7 @@ export async function readCatalogRowsOverNeonHttp(): Promise<CatalogProductRow[]
     JSON.stringify({ query: `
       SELECT p.name, p."displayName", p.slug, p."flpType", p.protection, p."gasGroup", p.material, p."certificationMarking", p."certificationReference", p."certificationVerifiedAt",
         p.finish, p.hardware, p."hsnCode", p.zones, p."shortDesc", p."longDesc", p."categoryId",
+        COALESCE((SELECT json_agg(m.url ORDER BY m."sortOrder", m."createdAt") FROM "ProductMedia" m WHERE to_jsonb(m)->>'imageProductId' = p.id), '[]') AS "sharedPhotos",
         json_build_object('id', c.id, 'name', c.name, 'slug', c.slug) AS category,
         COALESCE((SELECT json_agg(vdata ORDER BY vdata."createdAt") FROM (
           SELECT v.id, v."createdAt", v.variant, v."displayName", v.sku, v."typeNumber", v.rating, v.terminals,

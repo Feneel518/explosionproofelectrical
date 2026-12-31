@@ -33,6 +33,10 @@ export type CatalogProductDetail = CatalogProductCard & {
   hsnCode?: string | null;
   zones: string[];
   technicalNotes: string[];
+  /** Photos shared by every variant. Filled in for the PDF catalog only. */
+  photos: string[];
+  /** The short description typed on the product, or empty. Unlike `description`, never automatic text. */
+  writtenDescription: string;
   variants: CatalogVariant[];
 };
 
@@ -70,6 +74,7 @@ export type CatalogProductRow = {
   zones?: string[];
   shortDesc?: string | null;
   longDesc?: string | null;
+  sharedPhotos?: string[];
   categoryId: string;
   category: {
     id: string;
@@ -176,7 +181,45 @@ export async function getCatalogPdfProducts(): Promise<CatalogProductDetail[]> {
     const { readCatalogOverNeonHttp } = await import("./catalogNeonHttp");
     return readCatalogOverNeonHttp();
   }
-  return getPublishedCatalogProducts();
+  const [products, shared] = await Promise.all([getPublishedCatalogProducts(), getSharedPhotos()]);
+  return products.map((product) => ({
+    ...product,
+    photos: shared.filter((photo) => photo.slug === product.slug).map((photo) => photo.url),
+  }));
+}
+
+/** Photos saved on a product itself rather than on one of its variants. */
+function getSharedPhotos() {
+  // to_jsonb keeps this valid on databases where the shared-photo column is not migrated yet.
+  return prisma.$queryRaw<{ slug: string; url: string }[]>`
+    SELECT p.slug, m.url FROM "ProductMedia" m JOIN "Product" p ON p.id = to_jsonb(m)->>'imageProductId'
+    ORDER BY m."sortOrder", m."createdAt"`;
+}
+
+/** Which published products still need a photo for the PDF catalog. */
+export async function getCatalogPhotoStatus() {
+  const [products, shared] = await Promise.all([
+    prisma.product.findMany({
+      where: activeCatalogProductWhere(),
+      orderBy: [{ category: { name: "asc" } }, { createdAt: "asc" }],
+      select: {
+        id: true, slug: true, name: true, displayName: true,
+        category: { select: { name: true } },
+        variants: {
+          where: { status: "ACTIVE" }, orderBy: { createdAt: "asc" },
+          select: { images: { orderBy: { sortOrder: "asc" }, select: { url: true } } },
+        },
+      },
+    }),
+    getSharedPhotos(),
+  ]);
+  return products.map((product) => ({
+    id: product.id,
+    name: catalogProductName(product),
+    category: product.category.name,
+    photo: [...shared.filter((photo) => photo.slug === product.slug), ...product.variants.flatMap((variant) => variant.images)]
+      .find((photo) => photo.url.trim())?.url ?? null,
+  }));
 }
 
 export async function getPublishedCatalogProducts(): Promise<CatalogProductDetail[]> {
@@ -284,6 +327,7 @@ export function toCatalogProductDetail(
     description:
       safeTechnicalDescription(product.shortDesc, product) ||
       productDescription(catalogProductName(product), product, true),
+    writtenDescription: safeTechnicalDescription(product.shortDesc, product) || "",
     longDescription: safeTechnicalDescription(product.longDesc, product),
     flpType: product.flpType,
     protection: formatProtectionLabel(product.protection),
@@ -295,6 +339,7 @@ export function toCatalogProductDetail(
     hsnCode: product.hsnCode,
     zones: product.certificationVerifiedAt && product.certificationReference && product.certificationMarking ? publishedZones(product) : [],
     technicalNotes: !isNonHazardousProduct(product) && technicalDataIssues(product).length ? ["Confirm the complete Ex marking, permitted zone / EPL, temperature class and certificate conditions with our engineering team before selection."] : [],
+    photos: product.sharedPhotos ?? [],
     variants: product.variants.map((variant) => ({
       id: variant.id, variant: catalogVariantName(variant), typeNumber: variant.typeNumber,
       sku: variant.sku, images: variant.images, drawings: variant.drawings,

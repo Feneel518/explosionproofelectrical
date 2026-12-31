@@ -1,6 +1,18 @@
 import type { NextConfig } from "next";
+import { createHash } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
+
+/** Changes whenever the catalog's code, fonts or company pages change, so a new PDF is made after such a deployment. */
+function catalogDesign() {
+  const hash = createHash("sha256");
+  const code = readdirSync("src/lib/marketing").filter((name) => /^catalogPdf.*\.ts$/.test(name)).map((name) => `src/lib/marketing/${name}`);
+  const fonts = readdirSync("public/catalog/fonts").map((name) => `public/catalog/fonts/${name}`);
+  for (const file of [...code, ...fonts, "public/catalog/reference-company.pdf"].sort()) hash.update(file).update(readFileSync(file));
+  return hash.digest("hex").slice(0, 16);
+}
 
 const nextConfig: NextConfig = {
+  env: { CATALOG_DESIGN: catalogDesign() },
   async redirects() {
     return [
       { source: "/about-us", destination: "/story", statusCode: 301 },
@@ -19,6 +31,7 @@ const nextConfig: NextConfig = {
     "/dashboard/sales/quotations/*": ["./node_modules/@sparticuz/chromium/**/*", "./node_modules/playwright-core/**/*"],
     "/quotations/*/view": ["./node_modules/@sparticuz/chromium/**/*", "./node_modules/playwright-core/**/*"],
     "/api/catalog/pdf": ["./public/catalog/**/*", "./public/asset/**/*", "./public/marketing/**/*"],
+    "/api/cron/catalog": ["./public/catalog/**/*", "./public/asset/**/*", "./public/marketing/**/*"],
   },
   images: {
     // Smallest modern format the browser accepts; optimised copies are cached for 31 days

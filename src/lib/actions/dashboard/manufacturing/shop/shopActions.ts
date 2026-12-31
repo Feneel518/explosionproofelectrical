@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/lib/check/permissions";
 import { getUntrackedStockIds } from "@/lib/helpers/inventory/stockTracking";
 import { withSerializableRetry } from "@/lib/prisma/withSerializableRetry";
-import { checkAvailable, FINISHES, leaveAssembly, lockShopBook, num, postStock, save, startCounting, text, type EntryInfo, type Move, type Tx, type User } from "@/lib/shopfloor/ledger";
+import { checkAvailable, FINISHES, leaveAssembly, lockShopBook, neededParts, num, postStock, save, startCounting, text, type EntryInfo, type Move, type Tx, type User } from "@/lib/shopfloor/ledger";
 import { emptyFloor, getFloor, getInAssembly, getLastTerms, getMakerBalances } from "@/lib/shopfloor/queries";
 import { afterJalan, castingAmount, COUNT_PLACES, kg, nextPlace, PLACE_LABEL, placeFor, type CastingTerms, type MakerKind, type Place, type RateBasis, type Step } from "@/lib/shopfloor/rules";
 
@@ -239,21 +239,22 @@ type AssemblyInput = EntryInfo & { variantId: string; qty: number };
 
 /** Takes the counted parts of a product off the shelf. */
 async function takeParts(tx: Tx, input: AssemblyInput, qty: number, toPlace: "ASSEMBLY" | null) {
-  const bom = await tx.variantBom.findFirst({ where: { variantId: input.variantId, isActive: true }, select: { items: { select: { rawMaterialId: true, castingMasterId: true, qtyPerUnit: true } } } });
-  if (!bom?.items.length) throw new Error("Make a parts list for this product first.");
-  // Parts that are not counted in stock are left out, so they never hold up assembly.
-  const uncounted = await getUntrackedStockIds(tx, {
-    rawMaterialIds: bom.items.flatMap((item) => item.rawMaterialId ?? []), castingMasterIds: bom.items.flatMap((item) => item.castingMasterId ?? []),
-  });
-  const parts = new Map<string, Move>();
-  for (const { rawMaterialId, castingMasterId, qtyPerUnit } of bom.items) {
-    const id = rawMaterialId ?? castingMasterId;
-    if (!id || uncounted.rawMaterialIds.has(id) || uncounted.castingMasterIds.has(id)) continue;
-    const part = parts.get(id) ?? { rawMaterialId, castingMasterId, fromPlace: "STOCK", toPlace, qty: 0 };
-    part.qty = kg(part.qty + Number(qtyPerUnit) * qty);
-    parts.set(id, part);
-  }
-  return [...parts.values()];
+  const needed = await neededParts(tx, input.variantId);
+  if (!needed) throw new Error("Make a parts list for this product first.");
+  return needed.map(({ perUnit, ...part }): Move => ({ ...part, fromPlace: "STOCK", toPlace, qty: kg(perUnit * qty) }));
+}
+
+/** Work can start when one casting is there for every piece. The parts still short are taken when the pieces are finished. */
+async function takeReadyParts(tx: Tx, input: AssemblyInput, qty: number) {
+  const parts = await Promise.all((await takeParts(tx, input, qty, "ASSEMBLY")).map(async (move) => {
+    const balance = await tx.stockBalance.findFirst({ where: move.castingMasterId ? { castingMasterId: move.castingMasterId } : { rawMaterialId: move.rawMaterialId }, select: { qtyOnHand: true } });
+    return { move, inStock: Math.max(0, Number(balance?.qtyOnHand ?? 0)) };
+  }));
+  const castings = parts.filter(({ move }) => move.castingMasterId);
+  const main = [...(castings.length ? castings : parts)].sort((a, b) => b.inStock / b.move.qty - a.inStock / a.move.qty)[0];
+  // Not enough of even the best part: taking it in full gives the usual "only 5 in stock" message.
+  if (main && main.inStock < main.move.qty) return [main.move];
+  return parts.map(({ move, inStock }) => ({ ...move, qty: kg(Math.min(move.qty, move.castingMasterId ? Math.floor(inStock) : inStock)) })).filter((move) => move.qty > 0);
 }
 
 /** Assembled in one go, without being started first. */
@@ -265,11 +266,11 @@ export async function assembleAction(input: AssemblyInput): Promise<ShopResult> 
   });
 }
 
-/** Assembly can take days: the parts leave the shelf now, the product is ready when it is finished. */
+/** Assembly can take days: the parts that are ready leave the shelf now, the product is ready when it is finished. */
 export async function startAssemblyAction(input: AssemblyInput): Promise<ShopResult> {
   return run(async (tx, user) => {
     const qty = pieces(input.qty, "how many are being assembled");
-    const entryId = await save(tx, user, "ASSEMBLY_START", { ...input, qty, note: "Taken for assembly" }, await takeParts(tx, input, qty, "ASSEMBLY"));
+    const entryId = await save(tx, user, "ASSEMBLY_START", { ...input, qty, note: "Taken for assembly" }, await takeReadyParts(tx, input, qty));
     return { entryId, message: `${qty} now in assembly.` };
   });
 }

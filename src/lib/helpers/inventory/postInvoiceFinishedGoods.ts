@@ -51,7 +51,7 @@ export async function postInvoiceFinishedGoods(tx: Prisma.TransactionClient, inp
     if (short > 0) {
       const finish = Math.min(short, (await getInAssembly(tx, productVariantId)).get(productVariantId)?.qty ?? 0);
       if (finish > 0) {
-        await leaveAssembly(tx, { id: input.createdById, email: input.actorName }, { variantId: productVariantId, qty: finish, notes: `Sold on invoice ${input.referenceNo}` }, true);
+        await leaveAssembly(tx, { id: input.createdById, email: input.actorName }, { variantId: productVariantId, qty: finish, notes: `Sold on invoice ${input.referenceNo}` }, true, true);
         onHand += finish;
       }
     }

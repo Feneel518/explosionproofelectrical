@@ -98,3 +98,38 @@ export function partsFor(held: HeldPart[], inAssembly: number, qty: number): Hel
     return { ...part, qty: qty === inAssembly ? part.qty : part.castingMasterId ? Math.round(share) : kg(share) };
   }).filter((part) => part.qty > 0);
 }
+
+/** Work can start before the full set is ready: the casting with the most pieces decides how many. Null when nothing is counted. */
+export function canStart(all: { type: "CASTING" | "RAW"; perUnit: number; inStock: number; counted?: boolean }[]): number | null {
+  if (!all.length) return 0;
+  const parts = all.filter((part) => part.counted !== false && part.perUnit > 0);
+  if (!parts.length) return null;
+  const castings = parts.filter((part) => part.type === "CASTING");
+  return Math.max(0, ...(castings.length ? castings : parts).map((part) => Math.floor(part.inStock / part.perUnit + 1e-9)));
+}
+
+/** How many started pieces have every part, on the table or in stock. */
+export function canFinish(qty: number, parts: { perUnit: number; held: number; inStock: number }[]) {
+  return Math.max(0, Math.min(qty, ...parts.filter((part) => part.perUnit > 0 && part.held < kg(part.perUnit * qty)).map((part) => Math.floor((part.held + Math.max(0, part.inStock)) / part.perUnit + 1e-9))));
+}
+
+export type NeededPart = { rawMaterialId: string | null; castingMasterId: string | null; perUnit: number };
+
+/**
+ * What moves when started pieces are finished or put back. Parts that were ready at the start are on the table.
+ * Parts that were short then are taken from stock at the finish. Putting back keeps what the other pieces still need.
+ */
+export function partsLeaving(held: HeldPart[], needed: NeededPart[], inAssembly: number, qty: number, finished: boolean): { table: HeldPart[]; stock: HeldPart[] } {
+  const idOf = (part: { rawMaterialId: string | null; castingMasterId: string | null }) => part.castingMasterId ?? part.rawMaterialId;
+  const short = needed.filter((part) => (held.find((row) => idOf(row) === idOf(part))?.qty ?? 0) < kg(part.perUnit * inAssembly));
+  const table = partsFor(held.filter((row) => !short.some((part) => idOf(part) === idOf(row))), inAssembly, qty);
+  const stock: HeldPart[] = [];
+  for (const { perUnit, rawMaterialId, castingMasterId } of short) {
+    const have = held.find((row) => idOf(row) === (castingMasterId ?? rawMaterialId))?.qty ?? 0;
+    const want = kg(perUnit * qty);
+    const out = finished ? Math.min(have, want) : Math.max(0, kg(have - perUnit * (inAssembly - qty)));
+    if (out > 0) table.push({ rawMaterialId, castingMasterId, qty: out });
+    if (finished && want > out) stock.push({ rawMaterialId, castingMasterId, qty: kg(want - out) });
+  }
+  return { table, stock };
+}

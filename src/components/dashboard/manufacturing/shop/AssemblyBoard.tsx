@@ -8,22 +8,41 @@ import { Button } from "@/components/ui/button";
 import { assembleAction, finishAssemblyAction, putBackAssemblyAction, rejectPartAction, startAssemblyAction } from "@/lib/actions/dashboard/manufacturing/shop/shopActions";
 import { fmt, fmtDay } from "@/lib/shopfloor/format";
 import type { AssemblyJob, BuildPart, Buildable } from "@/lib/shopfloor/queries";
-import { canMake } from "@/lib/shopfloor/rules";
+import { canMake, canStart } from "@/lib/shopfloor/rules";
 import { Empty, Panel, Row, Rows } from "./Layout";
 import { ActionDialog, BigNumber, Choice, emptyExtra, ItemPicture, MoreDetails, MoreMenu, SaveButton, SearchBox, useSearch, useShopAction } from "./ui";
 
+/** Everything for assembly, on its own page and as a section. */
+export function AssemblyWork({ jobs, products, ...shared }: { jobs: AssemblyJob[]; products: Buildable[]; workers: string[]; today: string; canWrite: boolean }) {
+  return (
+    <div className="space-y-6">
+      {jobs.length > 0 && <InAssembly jobs={jobs} {...shared} />}
+      {products.length ? <AssemblyBoard products={products} {...shared} /> : (
+        <Panel><Empty><p>Make a parts list for each product first. It says which castings and bought parts go into one piece.</p>{shared.canWrite && <Button asChild variant="outline" className="mt-5"><Link href="/dashboard/manufacturing/bom/new">New parts list</Link></Button>}</Empty></Panel>
+      )}
+    </div>
+  );
+}
+
 /** Started and not finished yet: one line for each product and wattage. */
-export function InAssembly({ jobs, workers, today, canWrite }: { jobs: AssemblyJob[]; workers: string[]; today: string; canWrite: boolean }) {
+function InAssembly({ jobs, workers, today, canWrite }: { jobs: AssemblyJob[]; workers: string[]; today: string; canWrite: boolean }) {
   return (
     <Panel title="In assembly now" action={<span className="text-sm text-muted-foreground tabular-nums">{fmt(jobs.reduce((sum, job) => sum + job.qty, 0))} pieces</span>}>
       <Rows>{jobs.map((job) => (
-        <Row key={job.variantId} picture={<ItemPicture name={job.title} photoUrl={job.photoUrl} />} title={job.title} note={`Started ${fmtDay(job.since)}`} figure={fmt(job.qty)} figureNote="in assembly"
+        <Row key={job.variantId} picture={<ItemPicture name={job.title} photoUrl={job.photoUrl} />} title={job.title} note={`Started ${fmtDay(job.since)}${job.canFinish < job.qty ? `, ${fmt(job.canFinish)} can be finished now` : ""}`} figure={fmt(job.qty)} figureNote="in assembly"
           actions={canWrite && <>
-            <ActionDialog title="Assembly finished" description={`${job.title}. ${fmt(job.qty)} in assembly.`} trigger={<Button variant="outline" className="h-11 flex-1 px-4 sm:flex-none"><Check />Finished</Button>}>{(close) => <LeaveForm {...{ job, workers, today, close }} />}</ActionDialog>
+            <ActionDialog title="Assembly finished" description={`${job.title}. ${fmt(job.qty)} in assembly.`} trigger={<Button variant="outline" className="h-11 flex-1 px-4 sm:flex-none" disabled={job.canFinish < 1}><Check />Finished</Button>}>{(close) => <LeaveForm {...{ job, workers, today, close }} />}</ActionDialog>
             <MoreMenu label={job.title} items={[
               { label: "Put back", icon: Undo2, dialog: (opener) => <ActionDialog {...opener} title="Put back in stock" description={`${job.title}. The parts go back to stock, and can be used for another wattage.`}>{(close) => <LeaveForm back {...{ job, workers, today, close }} />}</ActionDialog> },
             ]} />
-          </>} />
+          </>}>
+          {job.missing.length > 0 && (
+            <div className="mt-3 text-sm sm:pl-15">
+              <p className="text-[#ffd09b]">Still needed</p>
+              <ul className="mt-1 space-y-1 text-muted-foreground">{job.missing.map((part) => <li key={part.name}>{fmt(part.qty)} {part.name}: {fmt(part.inStock)} in stock{part.coming > 0 && `, ${fmt(part.coming)} in sections`}</li>)}</ul>
+            </div>
+          )}
+        </Row>
       ))}</Rows>
     </Panel>
   );
@@ -34,23 +53,24 @@ function LeaveForm({ job, back, workers, today, close }: { job: AssemblyJob; bac
   const [qty, setQty] = React.useState("");
   const [extra, setExtra] = React.useState(() => emptyExtra(today));
   const count = Number(qty || 0);
+  const max = back ? job.qty : job.canFinish;
   return (
     <form className="space-y-5" onSubmit={(event) => { event.preventDefault(); run(() => (back ? putBackAssemblyAction : finishAssemblyAction)({ ...extra, variantId: job.variantId, qty: count }), close); }}>
-      <BigNumber label={back ? "How many to put back?" : "How many are finished?"} value={qty} max={job.qty} onChange={setQty} />
+      <BigNumber label={back ? "How many to put back?" : "How many are finished?"} value={qty} max={max} onChange={setQty} />
       <MoreDetails value={extra} onChange={setExtra} today={today} workers={workers} />
-      <SaveButton pending={pending} disabled={count < 1 || count > job.qty}>{back ? `Put ${count || ""} back` : `Save ${count || ""} finished`}</SaveButton>
+      <SaveButton pending={pending} disabled={count < 1 || count > max}>{back ? `Put ${count || ""} back` : `Save ${count || ""} finished`}</SaveButton>
     </form>
   );
 }
 
-export function AssemblyBoard({ products, workers, today, canWrite }: { products: Buildable[]; workers: string[]; today: string; canWrite: boolean }) {
+function AssemblyBoard({ products, workers, today, canWrite }: { products: Buildable[]; workers: string[]; today: string; canWrite: boolean }) {
   const { query, setQuery, found } = useSearch(products, (row) => `${row.title} ${row.parts.map((part) => part.name).join(" ")}`);
   return (
     <div className="space-y-4">
       {products.length > 3 && <div className="sm:w-80"><SearchBox label="Search a product or part" value={query} onChange={setQuery} /></div>}
       <Panel title="Start assembly">
         {found.length ? <Rows>{found.slice(0, 60).map((product) => {
-          const possible = canMake(product.parts);
+          const possible = canMake(product.parts), startable = canStart(product.parts);
           const toMake = Math.max(0, product.ordered - product.finished - product.inAssembly);
           const pieces = Math.max(1, toMake);
           const short = product.parts.filter((part) => part.counted && part.inStock < part.perUnit * pieces).length;
@@ -58,7 +78,7 @@ export function AssemblyBoard({ products, workers, today, canWrite }: { products
             <Row key={product.variantId} picture={<ItemPicture name={product.title} photoUrl={product.photoUrl} />} title={product.title}
               note={`${fmt(product.finished)} ready${product.inAssembly ? `, ${fmt(product.inAssembly)} in assembly` : ""}${toMake ? `, ${fmt(toMake)} more needed for orders` : ""}`} figure={possible == null ? "–" : fmt(possible)} figureNote={possible == null ? "parts not counted" : "can be made now"}
               actions={canWrite && <>
-                <ActionDialog wide title={`Start ${product.title}`} trigger={<Button variant="outline" className="h-11 flex-1 px-4 sm:flex-none" disabled={possible === 0}><Wrench />Start</Button>}>{(close) => <AssembleForm {...{ product, possible, workers, today, close }} />}</ActionDialog>
+                <ActionDialog wide title={`Start ${product.title}`} trigger={<Button variant="outline" className="h-11 flex-1 px-4 sm:flex-none" disabled={startable === 0}><Wrench />Start</Button>}>{(close) => <AssembleForm {...{ product, possible: startable, workers, today, close }} />}</ActionDialog>
                 <MoreMenu label={product.title} items={[
                   { label: "Already assembled", icon: PackageCheck, dialog: (opener) => <ActionDialog wide {...opener} title={`Assembled ${product.title}`} description="For pieces made in one go, without pressing Start first.">{(close) => <AssembleForm done {...{ product, possible, workers, today, close }} />}</ActionDialog> },
                 ]} />
@@ -98,10 +118,12 @@ function AssembleForm({ product, done, possible, workers, today, close }: { prod
   const [qty, setQty] = React.useState("");
   const [extra, setExtra] = React.useState(() => emptyExtra(today));
   const count = Number(qty || 0);
+  const whole = canMake(product.parts);
+  const waits = !done && count > 0 && whole != null && count > whole && (possible == null || count <= possible);
   return (
     <form className="space-y-5" onSubmit={(event) => { event.preventDefault(); run(() => (done ? assembleAction : startAssemblyAction)({ ...extra, variantId: product.variantId, qty: count }), close); }}>
       <BigNumber label={done ? "How many did you assemble?" : "How many are you assembling?"} value={qty} max={possible ?? undefined} onChange={setQty} />
-      <div className="space-y-2"><h3 className="text-sm font-medium">{done ? "Parts used" : "Parts taken from stock"}</h3><PartList parts={product.parts} pieces={Math.max(1, count)} /></div>
+      <div className="space-y-2"><h3 className="text-sm font-medium">{done ? "Parts used" : "Parts taken from stock"}</h3><PartList parts={product.parts} pieces={Math.max(1, count)} />{waits && <p className="text-sm text-muted-foreground">You can start now. The short parts are taken from stock when you press Finished.</p>}</div>
       <MoreDetails value={extra} onChange={setExtra} today={today} workers={workers} />
       <SaveButton pending={pending} disabled={count < 1 || (possible != null && count > possible)}>{done ? `Save ${count || ""} assembled` : `Start ${count || ""}`}</SaveButton>
     </form>

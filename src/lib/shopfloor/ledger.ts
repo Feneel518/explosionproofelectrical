@@ -3,7 +3,8 @@ import type { Prisma, ShopEntryKind } from "@prisma/client";
 import { getFinancialYearLabel } from "@/lib/helpers/globalHelpers/financialYear";
 import { postStockMovement } from "@/lib/helpers/inventory/postStockMovement";
 import { emptyFloor, getFloor, getInAssembly } from "./queries";
-import { kg, partsFor, PLACE_LABEL, type Place } from "./rules";
+import { getUntrackedStockIds } from "@/lib/helpers/inventory/stockTracking";
+import { kg, partsLeaving, PLACE_LABEL, type NeededPart, type Place } from "./rules";
 
 export type Tx = Prisma.TransactionClient;
 export type User = { id: string; email?: string | null };
@@ -66,9 +67,9 @@ export async function checkAvailable(tx: Tx, moves: Pick<Move, "rawMaterialId" |
 }
 
 /** Mirrors every move in or out of stock into the inventory ledger. `reverse` undoes it. */
-export async function postStock(tx: Tx, entry: { id: string; kind: ShopEntryKind; label: string; variantId: string | null; qty: number | null; date: Date; actor: string | null; note: string }, moves: Pick<Move, "rawMaterialId" | "castingMasterId" | "fromPlace" | "toPlace" | "qty">[], user: User, reverse = false) {
+export async function postStock(tx: Tx, entry: { id: string; kind: ShopEntryKind; label: string; variantId: string | null; qty: number | null; date: Date; actor: string | null; note: string }, moves: Pick<Move, "rawMaterialId" | "castingMasterId" | "fromPlace" | "toPlace" | "qty">[], user: User, reverse = false, allowNegative = false) {
   // Forced: an entry that moved stock must always be able to move it back.
-  const common = { force: true, referenceType: "SHOP_ENTRY" as const, referenceId: entry.id, referenceNo: entry.label, movementDate: entry.date, actorName: entry.actor, createdById: user.id, remarks: reverse ? `Undone: ${entry.note}` : entry.note };
+  const common = { force: true, allowNegative, referenceType: "SHOP_ENTRY" as const, referenceId: entry.id, referenceNo: entry.label, movementDate: entry.date, actorName: entry.actor, createdById: user.id, remarks: reverse ? `Undone: ${entry.note}` : entry.note };
   for (const move of moves) {
     if (!move.qty || (move.fromPlace === "STOCK") === (move.toPlace === "STOCK")) continue;
     const incoming = (move.toPlace === "STOCK") !== reverse;
@@ -77,10 +78,10 @@ export async function postStock(tx: Tx, entry: { id: string; kind: ShopEntryKind
   if (entry.variantId && entry.qty && FINISHES.includes(entry.kind)) await postStockMovement(tx, { ...common, productVariantId: entry.variantId, qty: entry.qty, movementType: reverse ? "ADJUST_OUT" : "IN" });
 }
 
-export async function save(tx: Tx, user: User, kind: ShopEntryKind, info: EntryInfo & { makerId?: string | null; variantId?: string | null; qty?: number | null; note: string }, moves: Move[]) {
+export async function save(tx: Tx, user: User, kind: ShopEntryKind, info: EntryInfo & { makerId?: string | null; variantId?: string | null; qty?: number | null; note: string }, moves: Move[], allowShort = false) {
   const date = entryDate(info.date);
   await startCounting(tx, moves);
-  await checkAvailable(tx, moves);
+  if (!allowShort) await checkAvailable(tx, moves);
   const entryFy = getFinancialYearLabel(date);
   const key = `SHOP_ENTRY:${entryFy}`;
   const { value: entryNo } = await tx.fiscalCounter.upsert({ where: { key }, create: { key, value: 1 }, update: { value: { increment: 1 } }, select: { value: true } });
@@ -92,13 +93,35 @@ export async function save(tx: Tx, user: User, kind: ShopEntryKind, info: EntryI
     },
     select: { id: true, kind: true, variantId: true, qty: true },
   });
-  await postStock(tx, { ...entry, label: `Shop ${entryNo}`, date, actor: text(info.workerName, 120) ?? user.email ?? null, note: info.note }, moves, user);
+  await postStock(tx, { ...entry, label: `Shop ${entryNo}`, date, actor: text(info.workerName, 120) ?? user.email ?? null, note: info.note }, moves, user, false, allowShort);
   return entry.id;
 }
 
-/** Moves started pieces out of assembly: finished and ready to sell, or put back on the shelf. */
-export async function leaveAssembly(tx: Tx, user: User, info: EntryInfo & { variantId: string; qty: number }, finished: boolean) {
+/** The parts list of a product, without the parts that are not counted in stock, so those never hold up assembly. Null when it has no parts list. */
+export async function neededParts(tx: Tx, variantId: string): Promise<NeededPart[] | null> {
+  const bom = await tx.variantBom.findFirst({ where: { variantId, isActive: true }, select: { items: { orderBy: { sortOrder: "asc" }, select: { rawMaterialId: true, castingMasterId: true, qtyPerUnit: true } } } });
+  if (!bom?.items.length) return null;
+  const uncounted = await getUntrackedStockIds(tx, {
+    rawMaterialIds: bom.items.flatMap((item) => item.rawMaterialId ?? []), castingMasterIds: bom.items.flatMap((item) => item.castingMasterId ?? []),
+  });
+  const parts = new Map<string, NeededPart>();
+  for (const { rawMaterialId, castingMasterId, qtyPerUnit } of bom.items) {
+    const id = castingMasterId ?? rawMaterialId;
+    if (!id || uncounted.rawMaterialIds.has(id) || uncounted.castingMasterIds.has(id)) continue;
+    const part = parts.get(id) ?? { rawMaterialId: castingMasterId ? null : rawMaterialId, castingMasterId, perUnit: 0 };
+    part.perUnit = kg(part.perUnit + Number(qtyPerUnit));
+    parts.set(id, part);
+  }
+  return [...parts.values()];
+}
+
+/** Moves started pieces out of assembly: finished and ready to sell, or put back on the shelf. `allowShort` is for invoices, which are never refused for short parts. */
+export async function leaveAssembly(tx: Tx, user: User, info: EntryInfo & { variantId: string; qty: number }, finished: boolean, allowShort = false) {
   const job = (await getInAssembly(tx, info.variantId)).get(info.variantId);
-  const moves = partsFor(job?.parts ?? [], job?.qty ?? 0, info.qty).map((part): Move => ({ ...part, fromPlace: "ASSEMBLY", toPlace: finished ? null : "STOCK" }));
-  return save(tx, user, finished ? "ASSEMBLY_DONE" : "ASSEMBLY_BACK", { ...info, note: finished ? "Assembly finished" : "Put back from assembly" }, moves);
+  const { table, stock } = partsLeaving(job?.parts ?? [], (await neededParts(tx, info.variantId)) ?? [], job?.qty ?? 0, info.qty, finished);
+  const moves = [
+    ...table.map((part): Move => ({ ...part, fromPlace: "ASSEMBLY", toPlace: finished ? null : "STOCK" })),
+    ...stock.map((part): Move => ({ ...part, fromPlace: "STOCK", toPlace: null })),
+  ];
+  return save(tx, user, finished ? "ASSEMBLY_DONE" : "ASSEMBLY_BACK", { ...info, note: finished ? "Assembly finished" : "Put back from assembly" }, moves, allowShort);
 }

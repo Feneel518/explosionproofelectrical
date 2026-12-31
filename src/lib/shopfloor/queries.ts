@@ -3,7 +3,7 @@ import type { Prisma } from "@prisma/client";
 import { catalogItemTitle } from "@/lib/products/catalogNames";
 import { getTrackingMode } from "@/lib/helpers/inventory/stockTracking";
 import { prisma } from "@/lib/prisma/db";
-import { FLOOR_PLACES, kg, type HeldPart, type Place } from "./rules";
+import { canFinish, FLOOR_PLACES, kg, type HeldPart, type Place } from "./rules";
 
 type Db = Prisma.TransactionClient | typeof prisma;
 export type FloorPieces = Record<Place, number>;
@@ -138,10 +138,10 @@ export type BuildPart = { key: string; type: "CASTING" | "RAW"; id: string; name
 export type Buildable = { bomId: string; variantId: string; title: string; photoUrl: string | null; finished: number; ordered: number; inAssembly: number; parts: BuildPart[] };
 
 /** Every product with a parts list, with stock of each part and what customers are waiting for. */
-export async function getBuildables(): Promise<Buildable[]> {
+export async function getBuildables(variantIds?: string[]): Promise<Buildable[]> {
   const [boms, floor, orders, mode, started] = await Promise.all([
     prisma.variantBom.findMany({
-      where: { isActive: true, items: { some: {} } },
+      where: { isActive: true, items: { some: {} }, ...(variantIds && { variantId: { in: variantIds } }) },
       select: {
         id: true, variantId: true,
         variant: { select: {
@@ -185,17 +185,24 @@ export async function getBuildables(): Promise<Buildable[]> {
   }).sort((a, b) => b.ordered - a.ordered || a.title.localeCompare(b.title));
 }
 
-export type AssemblyJob = { variantId: string; title: string; photoUrl: string | null; qty: number; since: string };
+/** `missing` parts were short at the start. They are taken from stock when the pieces are finished. */
+export type AssemblyJob = { variantId: string; title: string; photoUrl: string | null; qty: number; since: string; canFinish: number; missing: { name: string; qty: number; inStock: number; coming: number }[] };
 
 /** What is on the assembly table, oldest first. */
 export async function getAssemblyJobs(): Promise<AssemblyJob[]> {
   const open = await getInAssembly();
   if (!open.size) return [];
-  const variants = await prisma.productVariant.findMany({
+  const [products, variants] = await Promise.all([getBuildables([...open.keys()]), prisma.productVariant.findMany({
     where: { id: { in: [...open.keys()] } },
     select: { id: true, variant: true, displayName: true, product: { select: { name: true, displayName: true } }, images: { orderBy: { sortOrder: "asc" }, take: 1, select: { url: true } } },
-  });
-  return variants.map((row) => ({ variantId: row.id, title: catalogItemTitle(row.product, row), photoUrl: row.images[0]?.url ?? null, qty: open.get(row.id)!.qty, since: open.get(row.id)!.since }))
+  })]);
+  return variants.map((row) => {
+    const { qty, since, parts } = open.get(row.id)!;
+    const needed = (products.find((product) => product.variantId === row.id)?.parts ?? []).filter((part) => part.counted)
+      .map((part) => ({ ...part, held: parts.find((held) => (held.castingMasterId ?? held.rawMaterialId) === part.id)?.qty ?? 0 }));
+    const missing = needed.map((part) => ({ name: part.name, qty: kg(part.perUnit * qty - part.held), inStock: Math.max(0, part.inStock), coming: part.coming })).filter((part) => part.qty > 0);
+    return { variantId: row.id, title: catalogItemTitle(row.product, row), photoUrl: row.images[0]?.url ?? null, qty, since, missing, canFinish: canFinish(qty, needed) };
+  })
     .sort((a, b) => a.since.localeCompare(b.since) || a.title.localeCompare(b.title));
 }
 

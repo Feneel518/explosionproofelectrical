@@ -23,20 +23,26 @@ const TABS: { key: string; title: string; places: Place[]; empty: string }[] = [
   { key: "stock", title: "Stock", places: ["STOCK"], empty: "No castings in stock." },
 ];
 
-export function SectionBoard({ castings, tab, ...shared }: { castings: FloorCasting[]; tab?: string } & Shared) {
+const ASSEMBLY = "assembly";
+
+/** Castings by section, then assembly, which works by product. `none` shows while there are no castings at all. */
+export function SectionBoard({ castings, tab, assembly, inAssembly, none, ...shared }: { castings: FloorCasting[]; tab?: string; assembly: React.ReactNode; inAssembly: number; none: React.ReactNode } & Shared) {
+  const [open, setOpen] = React.useState(tab === ASSEMBLY || TABS.some((row) => row.key === tab) ? tab! : "work");
   const { query, setQuery, found } = useSearch(castings, (row) => row.name);
   return (
-    <Tabs defaultValue={TABS.some((row) => row.key === tab) ? tab : "work"} className="gap-4">
+    <Tabs value={open} onValueChange={setOpen} className="gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <TabsList className="w-full sm:w-fit">
-          {TABS.map(({ key, title, places }) => <TabsTrigger key={key} value={key} className="sm:px-4">{title}<span className="tabular-nums opacity-80">{fmt(castings.reduce((sum, row) => sum + places.reduce((all, place) => all + Math.max(0, row.pieces[place]), 0), 0))}</span></TabsTrigger>)}
+        <TabsList className="w-full max-sm:grid max-sm:h-auto! max-sm:grid-cols-2 sm:w-fit">
+          {TABS.map(({ key, title, places }) => <TabsTrigger key={key} value={key} className="max-sm:h-11 sm:px-4">{title}<span className="tabular-nums opacity-80">{fmt(castings.reduce((sum, row) => sum + places.reduce((all, place) => all + Math.max(0, row.pieces[place]), 0), 0))}</span></TabsTrigger>)}
+          <TabsTrigger value={ASSEMBLY} className="max-sm:h-11 sm:px-4">Assembly<span className="tabular-nums opacity-80">{fmt(inAssembly)}</span></TabsTrigger>
         </TabsList>
-        {castings.length > 6 && <div className="w-full sm:w-72"><SearchBox label="Search castings" value={query} onChange={setQuery} /></div>}
+        {castings.length > 6 && open !== ASSEMBLY && <div className="w-full sm:w-72"><SearchBox label="Search castings" value={query} onChange={setQuery} /></div>}
       </div>
       {TABS.map(({ key, places, empty }) => {
         const rows = found.flatMap((casting) => places.filter((place) => casting.pieces[place] > 0).map((place) => ({ casting, place })));
-        return <TabsContent key={key} value={key}><Panel>{rows.length ? <Rows>{rows.map(({ casting, place }) => <PieceRow key={casting.id + place} casting={casting} place={place} {...shared} />)}</Rows> : <Empty>{query ? `Nothing found for “${query}”.` : empty}</Empty>}</Panel></TabsContent>;
+        return <TabsContent key={key} value={key}><Panel>{rows.length ? <Rows>{rows.map(({ casting, place }) => <PieceRow key={casting.id + place} casting={casting} place={place} {...shared} />)}</Rows> : castings.length ? <Empty>{query ? `Nothing found for “${query}”.` : empty}</Empty> : none}</Panel></TabsContent>;
       })}
+      <TabsContent value={ASSEMBLY}>{assembly}</TabsContent>
     </Tabs>
   );
 }

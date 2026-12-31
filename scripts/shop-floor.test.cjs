@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { load } = require('./test-loader.cjs');
-const { afterJalan, billCheck, canMake, castingAmount, nextPlace, partsFor, placeFor, stepsAt, weightChange } = load('src/lib/shopfloor/rules');
+const { afterJalan, billCheck, canFinish, canMake, canStart, castingAmount, nextPlace, partsFor, partsLeaving, placeFor, stepsAt, weightChange } = load('src/lib/shopfloor/rules');
 const all = { needsMachining: true, needsDrilling: true, needsPainting: true };
 
 test('jalan leaves the castings a foundry man owes', () => {
@@ -61,6 +61,25 @@ test('parts leave assembly in step with the pieces, and the last ones clear it',
   assert.deepEqual(partsFor(held, 40, 40).map(part => part.qty), [40, 10]);
   assert.deepEqual(partsFor([], 5, 2), []);
   assert.throws(() => partsFor(held, 40, 41), /Only 40 in assembly/);
+});
+
+test('assembly can start with one casting ready, and the short parts are taken at the finish', () => {
+  const parts = [{ type: 'CASTING', perUnit: 1, inStock: 40 }, { type: 'CASTING', perUnit: 1, inStock: 10 }, { type: 'RAW', perUnit: 2, inStock: 900 }];
+  assert.equal(canStart(parts), 40);
+  assert.equal(canStart([{ type: 'CASTING', perUnit: 1, inStock: 0 }, { type: 'RAW', perUnit: 1, inStock: 900 }]), 0);
+  assert.equal(canStart([{ type: 'RAW', perUnit: 2, inStock: 9 }]), 4);
+  assert.equal(canStart([{ type: 'CASTING', perUnit: 1, inStock: 0, counted: false }]), null);
+  assert.equal(canStart([]), 0);
+  assert.equal(canFinish(40, [{ perUnit: 1, held: 40, inStock: 0 }, { perUnit: 1, held: 10, inStock: 5 }]), 15);
+  assert.equal(canFinish(40, [{ perUnit: 1, held: 40, inStock: 0 }]), 40);
+  assert.equal(canFinish(40, [{ perUnit: 1, held: 0, inStock: -3 }]), 0);
+  const body = { rawMaterialId: null, castingMasterId: 'body' }, ring = { rawMaterialId: null, castingMasterId: 'ring' };
+  const held = [{ ...body, qty: 40 }, { ...ring, qty: 10 }], needed = [{ ...body, perUnit: 1 }, { ...ring, perUnit: 1 }];
+  assert.deepEqual(partsLeaving(held, needed, 40, 15, true), { table: [{ ...body, qty: 15 }, { ...ring, qty: 10 }], stock: [{ ...ring, qty: 5 }] });
+  assert.deepEqual(partsLeaving(held, needed, 40, 5, false), { table: [{ ...body, qty: 5 }], stock: [] });
+  assert.deepEqual(partsLeaving(held, needed, 40, 35, false), { table: [{ ...body, qty: 35 }, { ...ring, qty: 5 }], stock: [] });
+  assert.deepEqual(partsLeaving(held, needed, 40, 40, false), { table: held, stock: [] });
+  assert.throws(() => partsLeaving(held, needed, 40, 41, true), /Only 40 in assembly/);
 });
 
 test('a monthly statement adds up to the closing balance and leaves out undone entries', () => {

@@ -11,8 +11,7 @@ import { productExperience } from "@/lib/marketing/productExperience";
 import { COMPANY_EMAIL } from "@/lib/seo/site";
 import { LazyQuoteModal } from "@/components/marketing/LazyQuoteModal";
 import { CountUp, Marquee, Parallax, Reveal, RevealLines, ScrollLitText, Stagger, scrollToTarget } from "@/components/site/motion";
-import { CatalogDiagram } from "@/components/site/CatalogDiagram";
-import { ProductDiagram } from "@/components/site/ProductDiagram";
+import { ProductDiagram, diagramFor } from "@/components/site/ProductDiagram";
 import { IndustrialShell } from "./IndustrialChrome";
 import type { CatalogProductCard } from "@/lib/marketing/catalog";
 import { certificateChecklist, certificationBodies } from "@/lib/marketing/certificates";
@@ -219,7 +218,7 @@ function RangeExplorer({ items }: { items: RangeItem[] }) {
           <div className={styles.rangeDrawing}>
             <AnimatePresence mode="wait">
               <motion.div key={current.key} className={styles.rangeDrawingInner} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.2 } }}>
-                <CatalogDiagram name={current.name} play speed={0.7} large />
+                <ProductDiagram kind={diagramFor(current.name, current.category)} play speed={0.7} title={current.name} />
               </motion.div>
             </AnimatePresence>
           </div>
@@ -235,7 +234,7 @@ function RangeExplorer({ items }: { items: RangeItem[] }) {
     <div className={styles.rangeMobile}>
       {items.map((item, index) => <Link key={item.key} href={item.href} className={styles.rangeMobileCard}>
         <div className={styles.rangeCardTop}><span>FIG. {String(index + 1).padStart(2, "0")}</span><span>{item.category}</span></div>
-        <div className={styles.rangeMobileDrawing}><CatalogDiagram name={item.name} speed={0.8} large /></div>
+        <div className={styles.rangeMobileDrawing}><ProductDiagram kind={diagramFor(item.name, item.category)} speed={0.8} title={item.name} /></div>
         <strong>{item.name}</strong>
         <div className={styles.chips}>{item.chips.slice(0, 3).map((chip) => <span key={chip}>{chip}</span>)}</div>
       </Link>)}

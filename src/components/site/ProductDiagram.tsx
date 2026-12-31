@@ -1,8 +1,13 @@
 "use client";
 
-import { createContext, useContext, useRef, type ReactNode, type SVGProps, useState } from "react";
-import { motion, useInView, useReducedMotion } from "motion/react";
+import { useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useInView, useReducedMotion } from "motion/react";
 import { cadDrawings, type CadKind } from "./cad-drawings";
+import { diagramFor, diagramTitles, frameFor, hasDiagram, isTurned, type DiagramKind } from "./diagram-kinds";
+import { Axis, Callout, DiagramContext, Dim, S, T } from "./diagram-primitives";
+import { Enclosure, ExitLight, Fan, HandLamp, Hooter, Indicator, LedDriver, LedModule, LimitSwitch, Part, Plug, Starter, Telephone, VesselLamp } from "./product-drawings";
+
+export { diagramFor, diagramTitles, hasDiagram, type DiagramKind };
 
 /**
  * Animated technical line drawings of the ExEC flameproof range.
@@ -17,95 +22,6 @@ import { cadDrawings, type CadKind } from "./cad-drawings";
  * in millimetres taken from it. The remaining drawings are traced from product
  * photographs and use letters (A, B…) for dimensions.
  */
-
-export type DiagramKind = "wellglass" | "wellglass12" | "sunflower" | "bulkhead" | "floodlight" | "streetlight" | "pushbutton" | "rotaryswitch" | "switchsocket" | "gland" | "junctionbox" | "panel" | "tubelight" | "enclosure";
-
-export const diagramTitles: Record<DiagramKind, string> = {
-  wellglass: "Flameproof LED well glass fitting, 45 W",
-  wellglass12: "Flameproof LED well glass fitting, 12 W",
-  sunflower: "Flameproof LED high bay, sunflower type",
-  bulkhead: "Flameproof bottom-openable LED bulkhead",
-  floodlight: "Flameproof flood light fitting",
-  streetlight: "Flameproof LED street light fitting",
-  pushbutton: "Flameproof start / stop push button station",
-  rotaryswitch: "Flameproof ON / OFF rotary switch",
-  switchsocket: "Flameproof switch socket unit",
-  gland: "Flameproof cable gland",
-  junctionbox: "Flameproof junction box",
-  panel: "Flameproof panel box",
-  tubelight: "Flameproof twin tube light fitting",
-  enclosure: "Flameproof enclosure",
-};
-
-type Ctx = { shown: boolean; reduce: boolean; labels: boolean; speed: number };
-const DiagramContext = createContext<Ctx>({ shown: true, reduce: false, labels: true, speed: 1 });
-const EASE = [0.65, 0, 0.35, 1] as const;
-
-type StrokeKind = "main" | "detail" | "fine" | "dim" | "accent" | "cad" | "cadfine";
-type ShapeTag = "path" | "circle" | "rect" | "line" | "ellipse" | "polyline";
-const shapes = { path: motion.path, circle: motion.circle, rect: motion.rect, line: motion.line, ellipse: motion.ellipse, polyline: motion.polyline };
-
-type StrokeProps = { as?: ShapeTag; o?: number; k?: StrokeKind; /** Solid: filled with the backdrop colour so it hides lines behind it. */ f?: boolean } & Omit<SVGProps<SVGElement>, "ref" | "as">;
-
-/** A single self-drawing stroke. */
-function S({ as = "path", o = 0, k = "main", f = false, ...rest }: StrokeProps) {
-  const { shown, reduce, speed } = useContext(DiagramContext);
-  const Shape = shapes[as] as unknown as React.ComponentType<Record<string, unknown>>;
-  const duration = (k === "cad" ? 2.4 : k === "cadfine" ? 2 : k === "main" || k === "accent" ? 1.25 : k === "dim" ? 0.7 : 0.85) * speed;
-  const delay = o * 0.075 * speed;
-  return <Shape {...rest} className={f ? `d-${k} d-bg` : `d-${k}`}
-    initial={reduce ? false : { pathLength: 0, opacity: 0 }}
-    animate={shown || reduce ? { pathLength: 1, opacity: 1 } : { pathLength: 0, opacity: 0 }}
-    transition={{ pathLength: { duration, delay, ease: EASE }, opacity: { duration: 0.2, delay } }} />;
-}
-
-/** Dash-dot centre line; fades rather than draws (dashes and path length can't share). */
-function Axis({ d, o = 0 }: { d: string; o?: number }) {
-  const { shown, reduce, speed } = useContext(DiagramContext);
-  return <motion.path d={d} className="d-axis" initial={reduce ? false : { opacity: 0 }} animate={{ opacity: shown || reduce ? 0.55 : 0 }} transition={{ duration: 0.8, delay: o * 0.075 * speed }} />;
-}
-
-function T({ x, y, children, o = 0, anchor = "middle", className, size }: { x: number; y: number; children: ReactNode; o?: number; anchor?: "start" | "middle" | "end"; className?: string; size?: number }) {
-  const { shown, reduce, labels, speed } = useContext(DiagramContext);
-  if (!labels) return null;
-  return <motion.text x={x} y={y} textAnchor={anchor} className={className} style={size ? { fontSize: size } : undefined} initial={reduce ? false : { opacity: 0, y: 4 }} animate={shown || reduce ? { opacity: 1, y: 0 } : { opacity: 0, y: 4 }} transition={{ duration: 0.5, delay: o * 0.075 * speed + 0.25 }}>{children}</motion.text>;
-}
-
-/** Straight dimension line with extension ticks and arrowheads. */
-function Dim({ x1, y1, x2, y2, label, o = 0 }: { x1: number; y1: number; x2: number; y2: number; label: string; o?: number }) {
-  const { labels } = useContext(DiagramContext);
-  if (!labels) return null;
-  const horizontal = y1 === y2;
-  const a = 5, t = 7;
-  const ticks = horizontal
-    ? `M${x1} ${y1 - t} L${x1} ${y1 + t} M${x2} ${y2 - t} L${x2} ${y2 + t}`
-    : `M${x1 - t} ${y1} L${x1 + t} ${y1} M${x2 - t} ${y2} L${x2 + t} ${y2}`;
-  const heads = horizontal
-    ? `M${x1 + a} ${y1 - a * 0.6} L${x1} ${y1} L${x1 + a} ${y1 + a * 0.6} M${x2 - a} ${y2 - a * 0.6} L${x2} ${y2} L${x2 - a} ${y2 + a * 0.6}`
-    : `M${x1 - a * 0.6} ${y1 + a} L${x1} ${y1} L${x1 + a * 0.6} ${y1 + a} M${x2 - a * 0.6} ${y2 - a} L${x2} ${y2} L${x2 + a * 0.6} ${y2 - a}`;
-  const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
-  return <g>
-    <S k="dim" o={o} d={`M${x1} ${y1} L${x2} ${y2}`} />
-    <S k="dim" o={o + 1} d={ticks} />
-    <S k="dim" o={o + 2} d={heads} />
-    {horizontal
-      ? <T x={mx} y={my - 7} o={o + 3} className="d-dim-text">{label}</T>
-      : <g transform={`rotate(-90 ${mx - 8} ${my})`}><T x={mx - 8} y={my + 3} o={o + 3} className="d-dim-text">{label}</T></g>}
-  </g>;
-}
-
-/** Leader line from a point on the part to a labelled tag. */
-function Callout({ x, y, lx, ly, label, n, o = 0 }: { x: number; y: number; lx: number; ly: number; label: string; n: number; o?: number }) {
-  const { shown, reduce, labels, speed } = useContext(DiagramContext);
-  if (!labels) return null;
-  const right = lx > x;
-  const end = right ? lx + 12 : lx - 12;
-  return <g>
-    <motion.circle cx={x} cy={y} r={2.6} className="d-accent-fill" initial={reduce ? false : { scale: 0 }} animate={{ scale: shown || reduce ? 1 : 0 }} transition={{ duration: 0.4, delay: o * 0.075 * speed }} style={{ transformOrigin: `${x}px ${y}px` }} />
-    <S k="dim" o={o} d={`M${x} ${y} L${lx} ${ly} L${end} ${ly}`} />
-    <T x={right ? end + 4 : end - 4} y={ly + 3} o={o + 2} anchor={right ? "start" : "end"} className="d-callout-text">{`${String(n).padStart(2, "0")} ${label}`}</T>
-  </g>;
-}
 
 /* ------------------------------------------------------------------ */
 /* Drawings                                                             */
@@ -139,20 +55,6 @@ function Gland() {
     <Callout x={218} y={140} lx={200} ly={92} n={3} label="BODY" o={16} />
     <Callout x={273} y={150} lx={290} ly={112} n={4} label="LOCKNUT" o={17} />
     <Callout x={320} y={232} lx={300} ly={340} n={5} label="ENTRY THREAD" o={18} />
-  </g>;
-}
-
-function Enclosure() {
-  return <g>
-    <Axis d="M200 30 L200 370" />
-    <S as="rect" x={100} y={70} width={200} height={240} rx={14} o={1} />
-    <S as="rect" x={114} y={84} width={172} height={212} rx={8} k="detail" o={3} />
-    {[[122, 92], [278, 92], [122, 288], [278, 288]].map(([cx, cy], i) => <S key={i} as="circle" cx={cx} cy={cy} r={3.4} k="detail" o={5 + i * 0.3} />)}
-    <S as="rect" x={186} y={310} width={28} height={22} rx={2} o={6} />
-    <Dim x1={100} y1={364} x2={300} y2={364} label="A" o={9} />
-    <Dim x1={330} y1={70} x2={330} y2={310} label="B" o={10} />
-    <Callout x={140} y={150} lx={80} ly={130} n={1} label="BODY" o={11} />
-    <Callout x={200} y={332} lx={130} ly={350} n={2} label="ENTRY" o={12} />
   </g>;
 }
 
@@ -470,6 +372,8 @@ const drawings: Record<DiagramKind, () => ReactNode> = {
   wellglass: cad("wellglass"), wellglass12: cad("wellglass12"), sunflower: cad("sunflower"), bulkhead: cad("bulkhead"),
   rotaryswitch: cad("rotaryswitch"), switchsocket: cad("switchsocket"), junctionbox: cad("junctionbox"), panel: cad("panel"),
   floodlight: Floodlight, streetlight: StreetLight, pushbutton: PushButton, gland: Gland, tubelight: Tubelight, enclosure: Enclosure,
+  indicator: Indicator, hooter: Hooter, handlamp: HandLamp, vessellamp: VesselLamp, starter: Starter, limitswitch: LimitSwitch,
+  exitlight: ExitLight, fan: Fan, plug: Plug, telephone: Telephone, ledmodule: LedModule, leddriver: LedDriver, part: Part,
 };
 
 type DiagramProps = {
@@ -496,12 +400,11 @@ export function ProductDiagram({ kind, className, play, labels = true, speed = 1
   const mounted = play === undefined ? near : played;
   const reduce = Boolean(useReducedMotion());
   const Drawing = drawings[kind];
-  // Without labels a GA drawing is cropped to the part itself, so it fills its frame.
-  const cadBox = !labels && kind in cadDrawings ? cadDrawings[kind as CadKind].box : null;
-  const viewBox = cadBox ? `${cadBox[0] - 10} ${cadBox[1] - 10} ${cadBox[2] + 20} ${cadBox[3] + 20}` : "0 0 400 400";
-  return <svg ref={ref} viewBox={viewBox} className={`exec-diagram ${className ?? ""}`} role="img" aria-label={`Line drawing: ${title ?? diagramTitles[kind]}`}>
+  // Without labels the drawing is framed on the part itself, at the same visual size and line weight as the rest.
+  const frame = labels ? null : frameFor(kind);
+  return <svg ref={ref} viewBox={frame?.viewBox ?? "0 0 400 400"} style={frame ? { "--stroke": frame.stroke } as CSSProperties : undefined} data-labels={labels} className={`exec-diagram ${className ?? ""}`} role="img" aria-label={`Line drawing: ${title ?? diagramTitles[kind]}`}>
     <DiagramContext.Provider value={{ shown: play ?? inView, reduce, labels, speed }}>
-      {mounted && <Drawing />}
+      {mounted && (frame && isTurned(kind) ? <g transform="rotate(90 200 200)"><Drawing /></g> : <Drawing />)}
     </DiagramContext.Provider>
   </svg>;
 }

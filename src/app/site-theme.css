@@ -72,19 +72,22 @@ body:has(.site-root) { background: #072436; }
 /* In-page links land below the floating header. */
 html:has(.site-root) { scroll-padding-top: 88px; }
 
-/* Product line diagrams */
+/* Product line diagrams. --stroke undoes the zoom of a framed drawing, so all share one line weight. */
 .exec-diagram { display: block; width: 100%; height: 100%; overflow: visible; color: currentColor; }
-.exec-diagram .d-main { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-.exec-diagram .d-detail { fill: none; stroke: currentColor; stroke-width: 1; stroke-linecap: round; stroke-linejoin: round; opacity: .72; }
-.exec-diagram .d-fine { fill: none; stroke: currentColor; stroke-width: .7; stroke-linecap: round; opacity: .5; }
-.exec-diagram .d-accent { fill: none; stroke: var(--diagram-accent, var(--accent)); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.exec-diagram .d-main { fill: none; stroke: currentColor; stroke-width: calc(1.3px * var(--stroke, 1)); stroke-linecap: round; stroke-linejoin: round; }
+.exec-diagram .d-detail { fill: none; stroke: currentColor; stroke-width: calc(1px * var(--stroke, 1)); stroke-linecap: round; stroke-linejoin: round; opacity: .8; }
+.exec-diagram .d-fine { fill: none; stroke: currentColor; stroke-width: calc(0.65px * var(--stroke, 1)); stroke-linecap: round; opacity: .6; }
+.exec-diagram .d-accent { fill: none; stroke: var(--diagram-accent, var(--accent)); stroke-width: calc(1.3px * var(--stroke, 1)); stroke-linecap: round; stroke-linejoin: round; }
 .exec-diagram .d-dim { fill: none; stroke: var(--diagram-accent, var(--accent)); stroke-width: .9; stroke-linecap: round; }
 .exec-diagram .d-axis { fill: none; stroke: var(--diagram-accent, var(--accent)); stroke-width: .7; stroke-dasharray: 14 4 2 4; opacity: .55; }
-.exec-diagram .d-cad { fill: none; stroke: currentColor; stroke-width: 1; stroke-linecap: round; stroke-linejoin: round; }
-.exec-diagram .d-cadfine { fill: none; stroke: currentColor; stroke-width: .7; stroke-linecap: round; stroke-linejoin: round; opacity: .62; }
+.exec-diagram .d-cad { fill: none; stroke: currentColor; stroke-width: calc(1px * var(--stroke, 1)); stroke-linecap: round; stroke-linejoin: round; }
+.exec-diagram .d-cadfine { fill: none; stroke: currentColor; stroke-width: calc(0.7px * var(--stroke, 1)); stroke-linecap: round; stroke-linejoin: round; opacity: .62; }
 .exec-diagram .d-fill { fill: currentColor; stroke: none; }
 .exec-diagram .d-bg { fill: var(--diagram-bg, var(--card)); }
 .exec-diagram .d-accent-fill { fill: var(--diagram-accent, var(--accent)); stroke: none; }
+/* On cards the drawings are one colour, without centre lines. */
+.exec-diagram[data-labels="false"] .d-accent { stroke: currentColor; }
+.exec-diagram[data-labels="false"] .d-axis { display: none; }
 .exec-diagram text { font-family: var(--font-site-mono), ui-monospace, monospace; font-size: 9px; letter-spacing: .06em; fill: currentColor; }
 .exec-diagram text.d-dim-text { fill: var(--diagram-accent, var(--accent)); }
 .exec-diagram text.d-callout-text { font-size: 9px; fill: currentColor; }

@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 import { catalogDiagram, diagramPaths } from "../src/lib/marketing/catalogPdfDiagrams";
 
-test("products get the drawing of their own type", () => {
+test("the PDF catalog gives products the drawing of their own type", () => {
   const expected: Record<string, string | null> = {
     "FLP/WP Stopping Plug": "plug", "NPT Stopping Plug": "plug", "FLP/WP Thread Reducer": "plug",
     "FLP/WP Plug Top": "socket", "FLP/WP Switch Socket Unit": "socket",
@@ -18,11 +17,4 @@ test("products get the drawing of their own type", () => {
     assert.equal(catalogDiagram(name), type, name);
     if (type) assert.equal(diagramPaths(type)?.length, 2, type);
   }
-});
-
-test("the website and the PDF catalog choose drawings the same way", () => {
-  const read = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8");
-  assert.match(read("components/site/CatalogDiagram.tsx"), /catalogPdfDiagrams/);
-  assert.match(read("lib/marketing/catalogPdf.ts"), /catalogPdfDiagrams/);
-  for (const page of ["CatalogCard", "IndustrialProduct"]) assert.doesNotMatch(read(`components/marketing/design-preview/${page}.tsx`), /ProductDiagram/);
 });

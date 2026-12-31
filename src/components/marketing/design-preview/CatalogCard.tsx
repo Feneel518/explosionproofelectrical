@@ -5,13 +5,15 @@ import Image from "next/image";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import type { CatalogProductCard } from "@/lib/marketing/catalog";
+import { studioImageUrl } from "@/lib/marketing/productImage";
 import { CatalogDiagram, hasCatalogDiagram } from "@/components/site/CatalogDiagram";
 import styles from "./catalog.module.css";
 
-/** Product photo, resized and served as AVIF/WebP by the image optimiser. */
+/** Product photo in the shared catalog look, resized and served as AVIF/WebP by the image optimiser. Falls back to the plain upload, then to the drawing. */
 export function ProductImage({ src, name, priority = false, productName = name, sizes = "(max-width: 700px) 92vw, (max-width: 1100px) 46vw, 30vw" }: { src: string; name: string; priority?: boolean; /** Chooses the drawing shown when the photo is missing. Photo titles are often just file names. */ productName?: string; sizes?: string }) {
-  const [failed, setFailed] = useState(false);
-  if (src && !failed) return <Image src={src} alt={name} width={600} height={500} priority={priority} sizes={sizes} onError={() => setFailed(true)} />;
+  const [failed, setFailed] = useState<string[]>([]);
+  const photo = [studioImageUrl(src), src].find((url) => url && !failed.includes(url));
+  if (photo) return <Image key={photo} src={photo} alt={name} width={800} height={600} priority={priority} sizes={sizes} onError={() => setFailed((urls) => [...urls, photo])} />;
   return <div className={styles.imagePlaceholder}><CatalogDiagram name={productName} /></div>;
 }
 

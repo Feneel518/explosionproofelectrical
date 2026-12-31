@@ -510,7 +510,7 @@ export function IndustrialHome({ range, featured, productCount, familyCount, pro
 
     <section className={styles.ctaWrap} aria-labelledby="cta-title">
       <div className={styles.cta}>
-        <div className={styles.ctaDrawing} aria-hidden="true"><ProductDiagram kind="junctionbox" labels={false} speed={1.2} /></div>
+        <div className={styles.ctaDrawing} aria-hidden="true"><ProductDiagram kind="floodlight" labels={false} speed={1.2} /></div>
         <Reveal><span className={styles.eyebrowLight}>09 — Your next project</span></Reveal>
         <RevealLines className={styles.ctaTitle} lines={["Bring the challenge.", <em key="c" className="serif">We&apos;ll bring the engineering.</em>]} />
         <Reveal delay={0.15} className={styles.ctaActions}>

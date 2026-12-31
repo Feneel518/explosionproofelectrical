@@ -254,6 +254,7 @@
 .ctaLinks a { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--on-ink-muted); transition: color .2s; }
 .ctaLinks a:hover { color: var(--on-ink); }
 @media (max-width: 520px) { .ctaActions .buttonGhost { font-size: 13px; } }
+@media (max-width: 700px) { .ctaDrawing { width: 68vw; right: -14%; bottom: -5%; } }
 
 /* Footer sits directly after the CTA card */
 .ctaWrap + * { margin-top: 0; }

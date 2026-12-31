@@ -13,10 +13,8 @@ function catalogDesign() {
 
 // sharp 0.35 moved its files, so Next.js no longer finds the Linux image library it needs by itself.
 // Use the real folder: a path through pnpm's links makes Vercel reject the deployment.
-const catalogFiles = [
-  "./public/catalog/**/*", "./public/asset/**/*", "./public/marketing/**/*",
-  "./node_modules/.pnpm/@img+sharp-libvips-linux-x64@*/node_modules/@img/sharp-libvips-linux-x64/lib/*",
-];
+const sharpFiles = ["./node_modules/.pnpm/@img+sharp-libvips-linux-x64@*/node_modules/@img/sharp-libvips-linux-x64/lib/*"];
+const catalogFiles = ["./public/catalog/**/*", "./public/asset/**/*", "./public/marketing/**/*", ...sharpFiles];
 
 const nextConfig: NextConfig = {
   env: { CATALOG_DESIGN: catalogDesign() },
@@ -41,12 +39,15 @@ const nextConfig: NextConfig = {
     "/quotations/*/view": ["./node_modules/@sparticuz/chromium/**/*", "./node_modules/playwright-core/**/*"],
     "/api/catalog/pdf": catalogFiles,
     "/api/cron/catalog": catalogFiles,
+    "/product-image/*": sharpFiles,
   },
   images: {
     // Smallest modern format the browser accepts; optimised copies are cached for 31 days
     // (uploaded files get new URLs when they change).
     formats: ["image/avif", "image/webp"],
     minimumCacheTTL: 2678400,
+    // Product photos in the shared catalog look carry a version; other site images have no query.
+    localPatterns: [{ pathname: "/product-image/**" }, { pathname: "/**", search: "" }],
     remotePatterns: [
       {
         protocol: "https",

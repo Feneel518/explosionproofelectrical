@@ -7,8 +7,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { ArrowLeft, ArrowUpRight, FileDown } from "lucide-react";
 import type { CatalogProductCard, CatalogProductDetail } from "@/lib/marketing/catalog";
 import { LazyQuoteModal } from "@/components/marketing/LazyQuoteModal";
-import { cadDrawings, type CadKind } from "@/components/site/cad-drawings";
-import { ProductDiagram, diagramFor } from "@/components/site/ProductDiagram";
+import { CatalogDiagram, hasCatalogDiagram } from "@/components/site/CatalogDiagram";
 import { Reveal } from "@/components/site/motion";
 import { CatalogCard, ProductImage } from "./CatalogCard";
 import { ShareActions } from "./ShareActions";
@@ -22,7 +21,7 @@ export function IndustrialProduct({ product, related }: { product: CatalogProduc
   const images = variant?.images.length ? variant.images : product.image ? [{ url: product.image, title: product.name }] : [];
   const [view, setView] = useState<"photo" | "drawing">(images.length ? "photo" : "drawing");
   const selectedImage = images[imageIndex] || images[0];
-  const kind = diagramFor(product.name, product.cat);
+  const hasDrawing = hasCatalogDiagram(product.name);
   const path = `/catalog/${product.slug}${variant ? `?variant=${encodeURIComponent(variant.id)}` : ""}`;
   const title = `${product.name}${variant ? ` — ${variant.variant}` : ""} | ExEC`;
   const specs = [
@@ -41,18 +40,18 @@ export function IndustrialProduct({ product, related }: { product: CatalogProduc
         <div className={styles.galleryStage} data-view={showingDrawing ? "drawing" : "photo"}>
           <div className={styles.galleryLabel}>
             <span>{variant?.typeNumber || product.type}</span>
-            {images.length > 0 && <div className={styles.viewToggle} role="group" aria-label="Product view">
+            {images.length > 0 && hasDrawing && <div className={styles.viewToggle} role="group" aria-label="Product view">
               {(["photo", "drawing"] as const).map((item) => <button key={item} type="button" aria-pressed={view === item} onClick={() => setView(item)}>{view === item && <motion.span layoutId="product-view" className={styles.viewPill} transition={{ type: "spring", stiffness: 420, damping: 36 }} />}<span>{item === "photo" ? "Photo" : "Line drawing"}</span></button>)}
             </div>}
           </div>
           <AnimatePresence mode="wait" initial={false}>
             {showingDrawing
-              ? <motion.div key="drawing" className={styles.galleryDrawing} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }}><ProductDiagram kind={kind} play speed={0.75} title={product.name} /></motion.div>
-              : <motion.div key={selectedImage?.url || "empty"} className={styles.galleryPhoto} initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.35 }}><ProductImage src={selectedImage?.url || ""} name={selectedImage?.title || product.name} fallbackKind={kind} priority sizes="(max-width: 900px) 92vw, 50vw" /></motion.div>}
+              ? <motion.div key="drawing" className={styles.galleryDrawing} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }}>{hasDrawing ? <CatalogDiagram name={product.name} play speed={0.75} large /> : <span className={styles.noPicture}>Photo coming soon</span>}</motion.div>
+              : <motion.div key={selectedImage?.url || "empty"} className={styles.galleryPhoto} initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.35 }}><ProductImage src={selectedImage?.url || ""} name={selectedImage?.title || product.name} productName={product.name} priority sizes="(max-width: 900px) 92vw, 50vw" /></motion.div>}
           </AnimatePresence>
-          <div className={styles.galleryCaption}><span>{showingDrawing ? (kind in cadDrawings ? `From GA drawing ${cadDrawings[kind as CadKind].type} · sizes in mm` : "Illustrative line drawing · see datasheet for dimensions") : selectedImage?.title || product.name}</span><span>{!showingDrawing && images.length ? `${String(Math.min(imageIndex + 1, images.length)).padStart(2, "0")} / ${String(images.length).padStart(2, "0")}` : ""}</span></div>
+          <div className={styles.galleryCaption}><span>{showingDrawing ? (hasDrawing ? "Illustrative line drawing · see datasheet for dimensions" : "") : selectedImage?.title || product.name}</span><span>{!showingDrawing && images.length ? `${String(Math.min(imageIndex + 1, images.length)).padStart(2, "0")} / ${String(images.length).padStart(2, "0")}` : ""}</span></div>
         </div>
-        {images.length > 1 && !showingDrawing && <div className={styles.thumbnails} role="group" aria-label="Product images">{images.map((item, index) => <button key={`${item.url}-${index}`} type="button" aria-label={`View image ${index + 1}`} aria-pressed={index === imageIndex} onClick={() => setImageIndex(index)}><ProductImage src={item.url} name={item.title || `${product.name} view ${index + 1}`} fallbackKind={kind} sizes="96px" /></button>)}</div>}
+        {images.length > 1 && !showingDrawing && <div className={styles.thumbnails} role="group" aria-label="Product images">{images.map((item, index) => <button key={`${item.url}-${index}`} type="button" aria-label={`View image ${index + 1}`} aria-pressed={index === imageIndex} onClick={() => setImageIndex(index)}><ProductImage src={item.url} name={item.title || `${product.name} view ${index + 1}`} productName={product.name} sizes="96px" /></button>)}</div>}
       </div>
 
       <div className={styles.productInfo}>

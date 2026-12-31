@@ -37,25 +37,6 @@ export const diagramTitles: Record<DiagramKind, string> = {
   enclosure: "Flameproof enclosure",
 };
 
-/** Picks the drawing that best represents a product. */
-export function diagramFor(name: string, category = ""): DiagramKind {
-  const text = `${name} ${category}`.toLowerCase();
-  if (/gland/.test(text)) return "gland";
-  if (/push\s*-?\s*button|start\s*\/?\s*stop|control station/.test(text)) return "pushbutton";
-  if (/rotary|on\s*\/?\s*off|isolator/.test(text)) return "rotaryswitch";
-  if (/street/.test(text)) return "streetlight";
-  if (/socket|plug/.test(text)) return "switchsocket";
-  if (/sunflower|high\s*-?\s*bay/.test(text)) return "sunflower";
-  if (/bulk\s*-?\s*head|false\s*ceiling|recessed|clean\s*room/.test(text)) return "bulkhead";
-  if (/well\s*-?\s*glass/.test(text)) return /\b12\s*w\b/.test(text) ? "wellglass12" : "wellglass";
-  if (/tube|fluorescent|linear/.test(text)) return "tubelight";
-  if (/flood/.test(text)) return "floodlight";
-  if (/junction|jb\b/.test(text)) return "junctionbox";
-  if (/panel|distribution|feeder|db\b/.test(text)) return "panel";
-  if (/light|lamp|fitting/.test(text)) return "wellglass";
-  return "enclosure";
-}
-
 type Ctx = { shown: boolean; reduce: boolean; labels: boolean; speed: number };
 const DiagramContext = createContext<Ctx>({ shown: true, reduce: false, labels: true, speed: 1 });
 const EASE = [0.65, 0, 0.35, 1] as const;

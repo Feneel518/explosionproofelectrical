@@ -5,28 +5,29 @@ import Image from "next/image";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import type { CatalogProductCard } from "@/lib/marketing/catalog";
-import { ProductDiagram, diagramFor } from "@/components/site/ProductDiagram";
+import { CatalogDiagram, hasCatalogDiagram } from "@/components/site/CatalogDiagram";
 import styles from "./catalog.module.css";
 
 /** Product photo, resized and served as AVIF/WebP by the image optimiser. */
-export function ProductImage({ src, name, priority = false, fallbackKind, sizes = "(max-width: 700px) 92vw, (max-width: 1100px) 46vw, 30vw" }: { src: string; name: string; priority?: boolean; fallbackKind?: ReturnType<typeof diagramFor>; sizes?: string }) {
+export function ProductImage({ src, name, priority = false, productName = name, sizes = "(max-width: 700px) 92vw, (max-width: 1100px) 46vw, 30vw" }: { src: string; name: string; priority?: boolean; /** Chooses the drawing shown when the photo is missing. Photo titles are often just file names. */ productName?: string; sizes?: string }) {
   const [failed, setFailed] = useState(false);
   if (src && !failed) return <Image src={src} alt={name} width={600} height={500} priority={priority} sizes={sizes} onError={() => setFailed(true)} />;
-  return <div className={styles.imagePlaceholder}><ProductDiagram kind={fallbackKind ?? diagramFor(name)} labels={false} title={name} /></div>;
+  return <div className={styles.imagePlaceholder}><CatalogDiagram name={productName} /></div>;
 }
 
 export function CatalogCard({ product, index = 0 }: { product: CatalogProductCard; index?: number }) {
   const [hovered, setHovered] = useState(false);
-  const kind = diagramFor(product.name, product.cat);
   const hasImage = Boolean(product.image);
+  const hasDrawing = hasCatalogDiagram(product.name);
   return <article className={styles.card} onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
-    <Link href={`/catalog/${product.slug}`} className={styles.cardImage} aria-label={`View ${product.name}`} data-has-image={hasImage}>
+    <Link href={`/catalog/${product.slug}`} className={styles.cardImage} aria-label={`View ${product.name}`} data-has-image={hasImage && hasDrawing}>
       <span className={styles.figure}><span>FIG. {String(index + 1).padStart(2, "0")}</span><span>{product.type}</span></span>
-      {hasImage && <span className={styles.cardPhoto}><ProductImage src={product.image} name={product.name} fallbackKind={kind} /></span>}
-      <span className={styles.cardDrawing} aria-hidden={hasImage}>
-        <ProductDiagram kind={kind} labels={false} play={hasImage ? hovered : undefined} speed={0.55} title={product.name} />
-      </span>
-      {hasImage && <span className={styles.viewHint}>{hovered ? "Drawing" : "Photo"}</span>}
+      {hasImage && <span className={styles.cardPhoto}><ProductImage src={product.image} name={product.name} /></span>}
+      {hasDrawing && <span className={styles.cardDrawing} aria-hidden={hasImage}>
+        <CatalogDiagram name={product.name} play={hasImage ? hovered : undefined} speed={0.55} />
+      </span>}
+      {!hasImage && !hasDrawing && <span className={styles.noPicture}>Photo coming soon</span>}
+      {hasImage && hasDrawing && <span className={styles.viewHint}>{hovered ? "Drawing" : "Photo"}</span>}
     </Link>
     <div className={styles.cardBody}>
       <span className={styles.eyebrow}>{product.cat}</span>

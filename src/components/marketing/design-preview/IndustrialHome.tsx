@@ -11,7 +11,8 @@ import { productExperience } from "@/lib/marketing/productExperience";
 import { COMPANY_EMAIL } from "@/lib/seo/site";
 import { LazyQuoteModal } from "@/components/marketing/LazyQuoteModal";
 import { CountUp, Marquee, Parallax, Reveal, RevealLines, ScrollLitText, Stagger, scrollToTarget } from "@/components/site/motion";
-import { ProductDiagram, diagramFor, type DiagramKind } from "@/components/site/ProductDiagram";
+import { CatalogDiagram } from "@/components/site/CatalogDiagram";
+import { ProductDiagram } from "@/components/site/ProductDiagram";
 import { IndustrialShell } from "./IndustrialChrome";
 import type { CatalogProductCard } from "@/lib/marketing/catalog";
 import { certificateChecklist, certificationBodies } from "@/lib/marketing/certificates";
@@ -74,15 +75,15 @@ const industries = [
 
 const capabilities = ["CIMFR tested", "PESO approved", "Flameproof lighting", "Control stations", "Junction boxes", "Cable glands", "Custom control panels", "In-house casting", "Precision machining", "Assembly & testing"];
 
-type RangeItem = { key: string; name: string; category: string; kind: DiagramKind; href: string; chips: string[] };
+type RangeItem = { key: string; name: string; category: string; href: string; chips: string[] };
 
 const fallbackRange: RangeItem[] = [
-  { key: "wg", name: "Well Glass Fitting", category: "Lighting", kind: "wellglass", href: "/catalog", chips: ["IP-66"] },
-  { key: "fl", name: "Flood Light Fitting", category: "Lighting", kind: "floodlight", href: "/catalog", chips: ["IP-66"] },
-  { key: "pb", name: "Start Stop Push Button", category: "Switchgear", kind: "pushbutton", href: "/catalog", chips: ["IP-66"] },
-  { key: "ss", name: "Switch Socket Unit", category: "Switchgear", kind: "switchsocket", href: "/catalog", chips: ["IP-66"] },
-  { key: "cg", name: "Cable Gland", category: "Accessories", kind: "gland", href: "/catalog", chips: ["IP-66"] },
-  { key: "jb", name: "Junction Box", category: "Junction boxes", kind: "junctionbox", href: "/catalog", chips: ["IP-66"] },
+  { key: "wg", name: "Well Glass Fitting", category: "Lighting", href: "/catalog", chips: ["IP-66"] },
+  { key: "fl", name: "Flood Light Fitting", category: "Lighting", href: "/catalog", chips: ["IP-66"] },
+  { key: "pb", name: "Start Stop Push Button", category: "Switchgear", href: "/catalog", chips: ["IP-66"] },
+  { key: "ss", name: "Switch Socket Unit", category: "Switchgear", href: "/catalog", chips: ["IP-66"] },
+  { key: "cg", name: "Cable Gland", category: "Accessories", href: "/catalog", chips: ["IP-66"] },
+  { key: "jb", name: "Junction Box", category: "Junction boxes", href: "/catalog", chips: ["IP-66"] },
 ];
 
 function toRange(products: CatalogProductCard[]): RangeItem[] {
@@ -91,7 +92,6 @@ function toRange(products: CatalogProductCard[]): RangeItem[] {
     key: product.slug,
     name: product.name.replace(/^FLP\/WP\s+/i, ""),
     category: product.cat,
-    kind: diagramFor(product.name, product.cat),
     href: `/catalog/${product.slug}`,
     chips: [product.ip, product.group, product.type, `${product.variantCount} ${product.variantCount === 1 ? "variant" : "variants"}`].filter(Boolean) as string[],
   }));
@@ -219,7 +219,7 @@ function RangeExplorer({ items }: { items: RangeItem[] }) {
           <div className={styles.rangeDrawing}>
             <AnimatePresence mode="wait">
               <motion.div key={current.key} className={styles.rangeDrawingInner} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.2 } }}>
-                <ProductDiagram kind={current.kind} play speed={0.7} title={current.name} />
+                <CatalogDiagram name={current.name} play speed={0.7} large />
               </motion.div>
             </AnimatePresence>
           </div>
@@ -235,7 +235,7 @@ function RangeExplorer({ items }: { items: RangeItem[] }) {
     <div className={styles.rangeMobile}>
       {items.map((item, index) => <Link key={item.key} href={item.href} className={styles.rangeMobileCard}>
         <div className={styles.rangeCardTop}><span>FIG. {String(index + 1).padStart(2, "0")}</span><span>{item.category}</span></div>
-        <div className={styles.rangeMobileDrawing}><ProductDiagram kind={item.kind} speed={0.8} title={item.name} /></div>
+        <div className={styles.rangeMobileDrawing}><CatalogDiagram name={item.name} speed={0.8} large /></div>
         <strong>{item.name}</strong>
         <div className={styles.chips}>{item.chips.slice(0, 3).map((chip) => <span key={chip}>{chip}</span>)}</div>
       </Link>)}

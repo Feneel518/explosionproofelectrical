@@ -12,10 +12,10 @@ function catalogDesign() {
 }
 
 // sharp 0.35 moved its files, so Next.js no longer finds the Linux image library it needs by itself.
-// The path must be the one next to sharp's own Linux file, which is where it looks.
+// Use the real folder: a path through pnpm's links makes Vercel reject the deployment.
 const catalogFiles = [
   "./public/catalog/**/*", "./public/asset/**/*", "./public/marketing/**/*",
-  "./node_modules/.pnpm/@img+sharp-linux-x64@0.35*/node_modules/@img/sharp-libvips-linux-x64/lib/*",
+  "./node_modules/.pnpm/@img+sharp-libvips-linux-x64@*/node_modules/@img/sharp-libvips-linux-x64/lib/*",
 ];
 
 const nextConfig: NextConfig = {

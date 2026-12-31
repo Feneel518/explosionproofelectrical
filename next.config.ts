@@ -24,6 +24,8 @@ const nextConfig: NextConfig = {
     return [
       { source: "/about-us", destination: "/story", statusCode: 301 },
       { source: "/contact-us", destination: "/contact", statusCode: 301 },
+      // Merged: the IIC box is the same product, with IIC in its gas group.
+      { source: "/catalog/flpwp-junction-box-250dia-iic", destination: "/catalog/flpwp-junction-box-250-dia", statusCode: 301 },
     ];
   },
   async headers() {

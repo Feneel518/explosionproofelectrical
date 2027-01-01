@@ -1,7 +1,13 @@
 export type CategoryLanding = {
   slug: string;
   name: string;
+  /** Search-result title, when buyers use different words from the category name. */
+  title?: string;
   description: string;
+  /** Show the size and rating table with a price-list request. */
+  showRange?: boolean;
+  /** Publish the HSN codes saved on the products. Only for categories whose codes have been checked. */
+  showHsn?: boolean;
   paragraphs: string[];
   checklist: string[];
   guides: string[];
@@ -12,28 +18,40 @@ export type CategoryLanding = {
 
 export const categoryLandings: CategoryLanding[] = [
   {
-    slug: "flameproof-junction-boxes", name: "Flameproof Junction Boxes",
-    description: "Flameproof junction boxes manufactured by ExEC in Vapi, India. Compare terminal arrangements, enclosure sizes and cable entries for your project.",
+    slug: "flameproof-junction-boxes", name: "Flameproof Junction Boxes", showRange: true, showHsn: true,
+    title: "Flameproof (FLP) Junction Box Manufacturer in India",
+    description: "Flameproof (FLP/WP) junction boxes made by ExEC in Vapi, Gujarat. Compare sizes from 100 × 100 to 350 × 350 mm and request a price list.",
     paragraphs: ["Junction boxes bring field cables and terminals together at a controlled connection point. The enclosure, terminal arrangement, cable entries and earthing must be selected as one assembly. ExEC's range includes circular and rectangular forms with configuration details available on each product page.", "Start with the area-classification dossier and the actual cable schedule. A terminal count alone is insufficient: conductor sizes, current, dissipated heat, entry positions and access for maintenance affect the required configuration. Verify the full certificate for the supplied enclosure and terminal arrangement before approving the installation."],
     checklist: ["Terminal quantity, conductor size and current", "Entry thread, cable diameter and gland arrangement", "Mounting, enclosure size and access clearance", "Gas group, EPL, temperature class and ambient range"],
     guides: ["what-is-ex-d-flameproof-protection", "iia-iib-iic-gas-groups"], related: ["flameproof-cable-glands", "flameproof-panels"], match: { category: "flameproof.*junction" },
-    faq: [{ question: "Can every flameproof junction box be used in Zone 0?", answer: "No. Ordinary Ex db / Gb equipment is generally selected for Zone 1 or Zone 2. Zone 0 suitability requires the appropriate certified protection level and conditions; an IIC gas-group label alone does not establish it." }],
+    faq: [{ question: "Can every flameproof junction box be used in Zone 0?", answer: "No. Ordinary Ex db / Gb equipment is generally selected for Zone 1 or Zone 2. Zone 0 suitability requires the appropriate certified protection level and conditions; an IIC gas-group label alone does not establish it." },
+      { question: "What does FLP/WP mean on a junction box?", answer: "FLP means flameproof: the enclosure is built to contain an internal ignition. WP means weatherproof, which is about keeping out dust and water. They are separate properties, so check the Ex marking and the IP rating individually." },
+      { question: "Do you make a 4-way FLP junction box?", answer: "Yes. The 100 × 100 mm junction box (type EJB-63100) is listed as a 4-way unit with a 30 A terminal strip and four 3/4″ ET cable entries. For more ways or terminals, send us the cable schedule and we will suggest a size." },
+      { question: "How do I get a junction box price list?", answer: "Use the price-list button on this page and tell us the sizes, quantities, terminals and cable entries you need. The price depends on that configuration, so we reply with a quotation for your list." }],
   },
   {
-    slug: "flameproof-lighting-fittings", name: "Flameproof Lighting Fittings",
-    description: "Explore ExEC flameproof lighting fittings manufactured in India, including wellglass, floodlights, bulkheads and tube lights. Request project specifications.",
+    slug: "flameproof-lighting-fittings", name: "Flameproof Lighting Fittings", showRange: true,
+    title: "Flameproof Light Fittings Manufacturer in India",
+    description: "Flameproof (FLP/WP) light fittings made by ExEC in Vapi, Gujarat: well glass, floodlight, bulkhead, streetlight and tube. Compare wattages and request prices.",
     paragraphs: ["Hazardous-area lighting must satisfy both the lighting design and the equipment selection requirements. ExEC's catalog brings together wellglass fittings, floodlights, bulkheads, tube-light fittings and vessel lamps so engineers can compare the form and configuration suitable for each location.", "Prepare the required illuminance, mounting height, beam coverage and operating schedule alongside the hazardous-area classification. Lamp wattage is only one input. The complete Ex marking, surface-temperature class, ambient range and environmental protection must cover the supplied light source and enclosure assembly. A gas-area approval does not automatically establish dust-area suitability."],
     checklist: ["Illuminance target, mounting height and beam coverage", "Supply voltage and selected light-source configuration", "Ex marking, ambient range and temperature class", "Ingress exposure, corrosion and maintenance access"],
     guides: ["temperature-classes-t1-to-t6", "zone-0-zone-1-zone-2-hazardous-areas"], related: ["flameproof-floodlights", "flameproof-wellglass-lights"], match: { category: "^flameproof lighting" },
-    faq: [{ question: "Does IP66 establish explosion protection?", answer: "No. IP66 describes ingress protection. Explosion protection is established by the complete Ex marking and supporting product certificate; both must be checked for the application." }],
+    faq: [{ question: "Does IP66 establish explosion protection?", answer: "No. IP66 describes ingress protection. Explosion protection is established by the complete Ex marking and supporting product certificate; both must be checked for the application." },
+      { question: "What is an FLP light?", answer: "FLP is short for flameproof. An FLP light fitting has an enclosure built to contain an internal ignition so that it does not ignite the surrounding atmosphere. FLP/WP means the fitting is described as both flameproof and weatherproof." },
+      { question: "Which wattages of flameproof light are available?", answer: "Listed fittings run from 12 W LED vessel lamps to 200 W floodlights and streetlights. The table on this page shows the options for each fitting. Choose from the required light level and mounting height, not from wattage alone." },
+      { question: "How do I get a flameproof light price list?", answer: "Use the price-list button on this page and tell us the fitting types, wattages and quantities, with the zone, gas group and temperature class if you have them. We reply with a quotation for your list." }],
   },
   {
-    slug: "flameproof-panels", name: "Flameproof Control Panels",
-    description: "ExEC flameproof control panels and panel enclosures manufactured in Vapi, India. Review sizes and configurations for hazardous-area electrical control.",
+    slug: "flameproof-panels", name: "Flameproof Control Panels", showRange: true,
+    title: "Flameproof Control Panel Manufacturer in India",
+    description: "Flameproof (FLP/WP) control panels and panel boxes made by ExEC in Vapi, Gujarat. Compare sizes from 300 × 300 to 630 × 630 mm and request prices.",
     paragraphs: ["A flameproof control panel combines an enclosure with a defined electrical assembly. Distribution, switching and instrumentation duties can require different internal layouts, operators and cable-entry arrangements. ExEC lists panel boxes and assembled panel options with the available configuration information.", "Share the single-line diagram, load schedule and control philosophy before selecting an enclosure. Component heat, service access and entry layout must remain within the certified construction. The certificate for an empty enclosure should not be assumed to approve every panel assembled inside it. Review the scope of the completed assembly with the responsible engineer."],
     checklist: ["Single-line diagram, load schedule and control logic", "Component layout and heat-dissipation assessment", "Incoming and outgoing cable-entry schedule", "Certificate scope for the completed panel assembly"],
     guides: ["what-is-ex-d-flameproof-protection", "temperature-classes-t1-to-t6"], related: ["flameproof-switch-gears", "flameproof-junction-boxes"], match: { category: "^flameproof panels" },
-    faq: [{ question: "What is needed for a custom panel quotation?", answer: "Provide the electrical drawings, component requirements, area classification, required Ex marking, ambient conditions, cable schedule and mounting constraints. Our team can then review the configuration and documentation required." }],
+    faq: [{ question: "What is needed for a custom panel quotation?", answer: "Provide the electrical drawings, component requirements, area classification, required Ex marking, ambient conditions, cable schedule and mounting constraints. Our team can then review the configuration and documentation required." },
+      { question: "What is an FLP panel?", answer: "FLP is short for flameproof. An FLP panel houses switching, control or distribution components inside a flameproof enclosure. The certificate has to cover the completed assembly, not only the empty box." },
+      { question: "Which flameproof panel box sizes are available?", answer: "Listed square enclosures are 300 × 300, 350 × 350, 420 × 420, 525 × 525 and 630 × 630 mm, some in more than one depth. Larger 680 × 525, 780 × 525 and 780 × 550 mm enclosures are listed with our junction boxes." },
+      { question: "How do I get a flameproof panel price?", answer: "Use the price-list button on this page and send the single-line diagram or component list, the enclosure size if known and the cable entries. A panel is priced from its components and layout, so we reply with a quotation for your design." }],
   },
   {
     slug: "flameproof-switch-gears", name: "Flameproof Switchgear",

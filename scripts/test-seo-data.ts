@@ -5,6 +5,7 @@ import { toCatalogProductDetail } from "../src/lib/marketing/catalog";
 import { productSchema } from "../src/lib/seo/product";
 import { serializeJsonLd } from "../src/components/seo/JsonLd";
 import { categoryLandings, matchesLanding } from "../src/lib/seo/categories";
+import { rangeOptions } from "../src/lib/marketing/category-range";
 import { legacyProductCandidates } from "../src/lib/seo/legacy-products";
 import { z } from "zod";
 
@@ -36,6 +37,9 @@ const serialized = serializeJsonLd({ name: text });
 assert(!serialized.includes("</script>"));
 assert.equal(JSON.parse(serialized).name, text);
 assert.equal(categoryLandings.length, 12);
+assert.deepEqual(rangeOptions(["200 W", "45 W / Dimmer Type", "45 W / Multi LED 5050", "180W", "2 × 30 W - 630 x 330", "Enclosure Only"]), ["45 W", "2 × 30 W", "180 W", "200 W", "Enclosure Only"]);
+assert.deepEqual(rangeOptions(["X 300", "x 120", "320 X 220 X 170"]), ["× 120 mm", "× 300 mm", "320 × 220 × 170"]);
+assert(categoryLandings.every(item => `${item.title ?? `${item.name} Manufacturer in India`} | ExEC`.length <= 65 && item.description.length <= 160), "Search titles or descriptions are too long");
 assert(!matchesLanding({ name: "NON FLP Flood Light", cat: "NON FLP Light" }, categoryLandings.find(item => item.slug === "flameproof-floodlights")!));
 assert(legacyProductCandidates("flp-wp-cleanroom-switch-socket").includes("flpwp-clean-room-switch-socket-fitting"));
 console.log("PASS: zone publication, approval validation, non-FLP data, restricted gas groups, product variants, safe JSON-LD and category matching.");

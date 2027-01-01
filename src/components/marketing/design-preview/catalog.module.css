@@ -168,6 +168,19 @@
 .categoryCount { position: sticky; top: 110px; align-self: start; display: flex; flex-direction: column; }
 .categoryCount span { font-size: 84px; font-weight: 500; line-height: .9; letter-spacing: -.06em; }
 .categoryCount small { margin-top: 10px; font: 500 11px var(--font-site-mono); letter-spacing: .08em; color: var(--muted); }
+.categoryHero > .categoryActions { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 24px; margin-top: 32px; }
+.categoryActions > a { font-size: 16px; text-decoration: underline; text-underline-offset: 5px; }
+.categoryActions > a:hover, .categoryRange a:hover { color: var(--accent); }
+.categoryRange { max-width: var(--max); margin: 0 auto; padding: clamp(40px, 5vw, 72px) var(--gutter); box-sizing: content-box; border-top: 1px solid var(--line); scroll-margin-top: 90px; }
+.categoryRange h2 { margin: 0 0 24px; font-size: clamp(30px, 3.4vw, 50px); font-weight: 500; line-height: 1.05; letter-spacing: -.04em; }
+.categoryRange table { width: 100%; border-collapse: collapse; font-size: 16px; line-height: 1.5; text-align: left; }
+.categoryRange th, .categoryRange td { padding: 14px 24px 14px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.categoryRange thead th { font-size: 14px; font-weight: 500; color: var(--muted); }
+.categoryRange tbody th { width: 38%; font-weight: 500; }
+.categoryRange td:last-child { white-space: nowrap; }
+.categoryRange tbody a { text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 4px; }
+.categoryRange p { max-width: 760px; margin: 20px 0 0; font-size: 16px; line-height: 1.6; color: var(--muted); }
+.categoryRange table ~ button, .categoryRange table ~ a { margin-top: 28px; }
 .categoryGuides { max-width: var(--max); margin: 0 auto; padding: clamp(40px, 5vw, 72px) var(--gutter); box-sizing: content-box; border-top: 1px solid var(--line); }
 .categoryGuides h2 { margin: 0; font-size: clamp(30px, 3.4vw, 50px); font-weight: 500; line-height: 1.05; letter-spacing: -.04em; }
 .categoryGuides ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 32px; margin: 28px 0 0; padding: 0; list-style: none; }
@@ -223,6 +236,9 @@
   .filterNote { flex-direction: column; align-items: flex-start; }
   .relatedHeading { flex-direction: column; align-items: flex-start; }
   .specList > div { grid-template-columns: 1fr; gap: 4px; }
+  .categoryRange th, .categoryRange td { padding-right: 12px; font-size: 15px; }
+  .categoryRange thead th { font-size: 13px; }
+  .categoryRange td:last-child { padding-right: 0; }
   .breadcrumb > span:last-child { display: none; }
   .galleryPhoto, .galleryDrawing { inset: 58px 4% 64px; }
   .mobileProductActions { position: sticky; z-index: 30; bottom: 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 12px 12px; padding: 8px; border-radius: 999px; background: rgb(4 25 42 / .97); color: var(--on-ink); }

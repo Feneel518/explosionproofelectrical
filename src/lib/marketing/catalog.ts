@@ -5,6 +5,7 @@ import { catalogProductName, catalogVariantName } from "@/lib/products/catalogNa
 import { gasGroupLabel, isNonHazardousProduct, publishedZones, safeTechnicalDescription, technicalDataIssues } from "@/lib/products/technical-data";
 import { getCategoryLanding, matchesLanding } from "@/lib/seo/categories";
 import { productDescription } from "./product-description";
+import { rangeOptions } from "./category-range";
 
 export type CatalogFilterOption = {
   label: string;
@@ -165,6 +166,20 @@ export const getCatalogCategory = cache(async (slug: string) => {
     select: catalogProductSelect(),
   });
   return { category, products: products.map(toCatalogProductCard) };
+});
+
+/** One row per product for a category page's comparison table. */
+export const getCategoryRange = cache(async (slug: string) => {
+  const landing = getCategoryLanding(slug);
+  if (!landing) return [];
+  const products = await getPublishedCatalogProducts();
+  return products.filter((product) => matchesLanding(product, landing)).map((product) => ({
+    slug: product.slug,
+    name: product.name,
+    options: rangeOptions(product.variants.map((variant) => variant.variant)),
+    ip: product.ip,
+    hsnCode: product.hsnCode?.trim() || "",
+  })).sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }));
 });
 
 export const getCatalogIndexEntries = cache(async () => {

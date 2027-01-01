@@ -1,9 +1,9 @@
 import Link from "next/link";
-import { Plus } from "lucide-react";
+import { Hash, Plus } from "lucide-react";
 
 import { CastingMenu } from "@/components/dashboard/manufacturing/shop/CastingSetup";
-import { Empty, PageHeader, Panel, Row, Rows } from "@/components/dashboard/manufacturing/shop/Layout";
-import { ItemPicture } from "@/components/dashboard/manufacturing/shop/ui";
+import { Empty, PageHeader, Panel, Row } from "@/components/dashboard/manufacturing/shop/Layout";
+import { ItemPicture, SearchList } from "@/components/dashboard/manufacturing/shop/ui";
 import { Button } from "@/components/ui/button";
 import { hasPermission } from "@/lib/check/permissionPolicy";
 import { requirePagePermission } from "@/lib/check/permissions";
@@ -27,19 +27,20 @@ export default async function CastingsPage() {
   return (
     <div className="space-y-6">
       <PageHeader title="Castings" description="Weight of each lot, and every product that uses the casting.">
+        {canWrite && <Button asChild variant="outline"><Link href="/dashboard/manufacturing/castings/count"><Hash />Count many</Link></Button>}
         {hasPermission(user, "master.write") && <Button asChild><Link href="/dashboard/casting-masters/new"><Plus />New casting</Link></Button>}
       </PageHeader>
       <Panel>
-        {castings.length ? <Rows>{castings.map((casting) => {
+        {castings.length ? <SearchList label="Search casting or product" items={castings.map((casting) => {
           const pieces = floor.get(casting.id) ?? emptyFloor();
           const lots = history.get(casting.id) ?? [];
           const last = lots.at(-1);
           const usual = casting.standardWeightKg ?? lots.at(-2)?.perPiece ?? null;
           const change = last ? weightChange(last.perPiece, usual) : null;
           const products = usedIn.get(casting.id) ?? [];
-          const inSections = FLOOR_PLACES.reduce((sum, place) => sum + pieces[place], 0);
-          return (
-            <Row key={casting.id} picture={<ItemPicture name={casting.name} photoUrl={casting.photoUrl} />} title={casting.name} note={`${fmt(pieces.STOCK)} in stock${inSections ? `, ${fmt(inSections)} in sections` : ""}${pieces.ASSEMBLY ? `, ${fmt(pieces.ASSEMBLY)} in assembly` : ""}`}
+          const pending = FLOOR_PLACES.reduce((sum, place) => sum + pieces[place], 0);
+          return { id: casting.id, search: casting.search, row: (
+            <Row picture={<ItemPicture name={casting.name} photoUrl={casting.photoUrl} />} title={casting.name} note={`${fmt(pieces.STOCK)} ready to assemble${pending ? `, ${fmt(pending)} with work pending` : ""}${pieces.ASSEMBLY ? `, ${fmt(pieces.ASSEMBLY)} in assembly` : ""}`}
               figure={last ? `${fmt(last.perPiece)} kg` : "–"} figureNote={change && change.percent !== 0 ? <span className={change.alert ? "text-[#ffa6ad]" : undefined}>{Math.abs(change.percent)}% {change.percent > 0 ? "heavier" : "lighter"}</span> : "each, last lot"}
               actions={canWrite && <CastingMenu casting={casting} today={today} />}>
               <details className="mt-3 text-sm sm:pl-15">
@@ -50,8 +51,8 @@ export default async function CastingsPage() {
                 </div>
               </details>
             </Row>
-          );
-        })}</Rows> : <Empty>Add each casting once, such as flood light cover or control body.</Empty>}
+          ) };
+        })} /> : <Empty>Add each casting once, such as flood light cover or control body.</Empty>}
       </Panel>
     </div>
   );

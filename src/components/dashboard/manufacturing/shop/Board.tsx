@@ -8,23 +8,27 @@ import { AnimatePresence, motion, MotionConfig } from "motion/react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { doWorkAction, startWorkAction } from "@/lib/actions/dashboard/manufacturing/shop/shopActions";
+import { moveWorkAction } from "@/lib/actions/dashboard/manufacturing/shop/shopActions";
 import { fmt } from "@/lib/shopfloor/format";
 import type { AssemblyJob, Buildable } from "@/lib/shopfloor/queries";
-import { cellKey, moveCells, nextPlace, STEP_LABEL, STEPS, type Cell } from "@/lib/shopfloor/rules";
+import { cellKey, doneAt, goingOn, moveCells, placeWith, plansFor, STEP_LABEL, stepNames, STEPS, type Cell, type Plan } from "@/lib/shopfloor/rules";
 import { cn } from "@/lib/utils";
 import { CastingCard, columnOf, JobCard, tone, type ColumnKey } from "./BoardCards";
-import { pendingText, plansFor, SheetBody, sheetTitle, type Plan, type Sheet } from "./BoardSheets";
+import { pendingText, SheetBody, sheetTitle, type Sheet } from "./BoardSheets";
 import { STEP_ICON, type FloorCasting, type Shared } from "./SectionBoard";
 import { ActionDialog, SearchBox, useSearch, useShopAction } from "./ui";
 import styles from "./board.module.css";
 
+/** Long columns show this many cards first, so the board stays quick with hundreds of castings. */
+const PAGE = 30;
 const COLUMNS: { key: ColumnKey; title: string; icon: LucideIcon; empty: string }[] = [
-  { key: "stock", title: "In stock", icon: Boxes, empty: "Castings with work pending wait here." },
+  { key: "stock", title: "In stock", icon: Boxes, empty: "New castings wait here." },
   ...STEPS.map((step) => ({ key: step, title: STEP_LABEL[step], icon: STEP_ICON[step], empty: `Drop castings here to start ${STEP_LABEL[step].toLowerCase()}.` })),
-  { key: "ready", title: "Ready to assemble", icon: PackageCheck, empty: "Castings come here when every stage is done." },
+  { key: "ready", title: "Ready to assemble", icon: PackageCheck, empty: "Castings come here when every stage is done. Drop one here to mark all its work done." },
   { key: "assembly", title: "In assembly", icon: Wrench, empty: "Drop a ready casting here to start assembly." },
 ];
+/** Completed, but still lying in its section. These go below the ones being worked on. */
+const finished = (cell: Cell) => Boolean(cell.work && !goingOn(cell));
 type Picked = { casting: FloorCasting; cell: Cell };
 type Change = { id: string; from: Cell; to: Omit<Cell, "qty">; qty: number };
 
@@ -41,8 +45,9 @@ export function Board({ castings, jobs, products, ...shared }: { castings: Floor
   const [dragging, setDragging] = React.useState<Picked | null>(null);
   const [sheet, setSheet] = React.useState<Sheet | null>(null);
   const [open, setOpen] = React.useState(false);
+  const [more, setMore] = React.useState<Partial<Record<ColumnKey, number>>>({});
   const scroller = React.useRef<HTMLDivElement>(null);
-  const { query, setQuery, found } = useSearch(floor, (row) => row.name);
+  const { query, setQuery, found } = useSearch(floor, (row) => row.search);
   const sensors = useSensors(useSensor(MouseSensor, { activationConstraint: { distance: 6 } }), useSensor(TouchSensor, { activationConstraint: { delay: 180, tolerance: 8 } }));
 
   // Several people use the board, so catch up when this tab is opened again.
@@ -59,19 +64,16 @@ export function Board({ castings, jobs, products, ...shared }: { castings: Floor
   /** Shows the move at once and saves it. The card goes back if it could not be saved. */
   const move = (casting: FloorCasting, cell: Cell, plan: Plan, qty: number) => {
     close();
-    const place = plan.done ? nextPlace(cell.place, cell.work!, casting) : cell.place;
-    const common = { date: shared.today, castingMasterId: casting.id, place: cell.place, work: cell.work };
-    run(() => (plan.done ? doWorkAction({ ...common, step: cell.work!, next: plan.next, goodQty: qty }) : startWorkAction({ ...common, to: plan.next, qty })),
-      undefined, () => change({ id: casting.id, from: cell, to: { place, work: plan.next }, qty }));
+    const place = placeWith(cell.place, plan.done, casting);
+    run(() => moveWorkAction({ date: shared.today, castingMasterId: casting.id, place: cell.place, work: cell.work, done: plan.done, to: plan.work, qty }),
+      undefined, () => change({ id: casting.id, from: cell, to: { place, work: place === "STOCK" ? null : plan.work }, qty }));
   };
 
   /** Why these pieces cannot go to a column, or null when they can. */
   const refusal = ({ casting, cell }: Picked, column: ColumnKey): string | null => {
-    const from = columnOf(cell);
-    if (column === "assembly") return from === "ready" ? null : `${casting.name}: ${pendingText(casting, cell)} still pending.`;
-    if (from === "ready") return `${casting.name}: all work is done. Drop it on In assembly.`;
+    if (column === "assembly") return columnOf(cell) === "ready" ? null : `${casting.name}: ${pendingText(casting, cell)} still pending.`;
     if (plansFor(casting, cell, column).length) return null;
-    return column === "ready" ? `${casting.name}: ${pendingText(casting, cell)} still pending.` : column === "stock" ? "" : `${casting.name}: ${STEP_LABEL[column].toLowerCase()} is already done or not needed.`;
+    return column === "stock" || column === "ready" ? "" : `${casting.name} does not need ${stepNames([column])}.`;
   };
 
   const drop = ({ over }: DragEndEvent) => {
@@ -97,13 +99,13 @@ export function Board({ castings, jobs, products, ...shared }: { castings: Floor
     else go({ kind: "move", casting, cell, to });
   };
 
-  const cards = (key: ColumnKey) => found.flatMap((casting) => casting.cells.filter((cell) => cell.qty > 0 && cell.place !== "ASSEMBLY" && columnOf(cell) === key).map((cell) => ({ casting, cell })));
+  const cards = (key: ColumnKey) => found.flatMap((casting) => casting.cells.filter((cell) => cell.qty > 0 && cell.place !== "ASSEMBLY" && columnOf(cell) === key).map((cell) => ({ casting, cell }))).sort((a, b) => Number(finished(a.cell)) - Number(finished(b.cell)));
   const head = sheet && sheetTitle(sheet);
 
   return (
     <MotionConfig reducedMotion="user">
       <div className="flex flex-wrap items-center gap-3">
-        <div className="w-full sm:w-72"><SearchBox label="Search castings" value={query} onChange={setQuery} /></div>
+        <div className="w-full sm:w-72"><SearchBox label="Search casting or product" value={query} onChange={setQuery} /></div>
         {shared.canWrite && <p className="text-sm text-muted-foreground max-sm:hidden">Drag a card to move it, or click it for more.</p>}
       </div>
       <DndContext id="shop-board" autoScroll={{ acceleration: 2.5, threshold: { x: 0.18, y: 0.15 } }} sensors={sensors} collisionDetection={collision} measuring={{ droppable: { strategy: MeasuringStrategy.Always } }}
@@ -118,6 +120,7 @@ export function Board({ castings, jobs, products, ...shared }: { castings: Floor
           {COLUMNS.map((column) => {
             const rows = column.key === "assembly" ? [] : cards(column.key);
             const total = column.key === "assembly" ? jobs.reduce((sum, job) => sum + job.qty, 0) : rows.reduce((sum, { cell }) => sum + cell.qty, 0);
+            const shown = PAGE + (more[column.key] ?? 0);
             const home = dragging && columnOf(dragging.cell) === column.key;
             const allowed = dragging && !home ? refusal(dragging, column.key) == null : null;
             return (
@@ -125,14 +128,16 @@ export function Board({ castings, jobs, products, ...shared }: { castings: Floor
                 <AnimatePresence mode="popLayout" initial={false}>
                   {column.key === "assembly"
                     ? jobs.map((job) => <Slot key={job.variantId}><JobDrop job={job} active={Boolean(dragging && job.missing.some((part) => part.id === dragging.casting.id))}>{(over) => <JobCard job={job} over={over} canWrite={shared.canWrite} onOpen={() => go({ kind: "job", job })} onAdd={() => go({ kind: "add", job })} onFinish={() => go({ kind: "finish", job })} />}</JobDrop></Slot>)
-                    : rows.map(({ casting, cell }) => (
+                    : rows.slice(0, shown).map(({ casting, cell }) => (
                       <Slot key={cellKey(casting.id, cell)}>
                         <DragCard id={cellKey(casting.id, cell)} picked={{ casting, cell }} disabled={!shared.canWrite}>
-                          <CastingCard casting={casting} cell={cell} canWrite={shared.canWrite} onOpen={() => go({ kind: "casting", casting, cell })} onSome={() => go({ kind: "some", casting, cell })} onDone={() => move(casting, cell, { label: "", done: true, next: null }, cell.qty)} />
+                          <CastingCard casting={casting} cell={cell} canWrite={shared.canWrite} onOpen={() => go({ kind: "casting", casting, cell })} onSome={() => go({ kind: "some", casting, cell })} onUndo={() => go({ kind: "undo", casting, cell, step: cell.work! })}
+                            onDone={() => move(casting, cell, { label: "", done: [...doneAt(cell.place), cell.work!], work: cell.work, kind: "done" }, cell.qty)} />
                         </DragCard>
                       </Slot>
                     ))}
                 </AnimatePresence>
+                {rows.length > shown && <Button type="button" variant="outline" className="h-11 w-full rounded-xl border-white/15 bg-white/5" onClick={() => setMore((now) => ({ ...now, [column.key]: (now[column.key] ?? 0) + PAGE }))}>Show more, {fmt(rows.length - shown)} left</Button>}
                 {!(rows.length || (column.key === "assembly" && jobs.length)) && <p className="grid min-h-32 place-items-center rounded-2xl border border-dashed border-white/12 px-6 text-center text-sm text-muted-foreground">{query && column.key !== "assembly" ? "Nothing found here." : column.empty}</p>}
               </Column>
             );

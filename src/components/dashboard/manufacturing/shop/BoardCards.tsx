@@ -1,12 +1,12 @@
 "use client";
 
 import type { CSSProperties, ReactNode } from "react";
-import { Check, CheckCheck, Plus } from "lucide-react";
+import { Check, CheckCheck, Plus, Undo2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { fmt, fmtDay } from "@/lib/shopfloor/format";
 import type { AssemblyJob, JobPart } from "@/lib/shopfloor/queries";
-import { doneAt, neededSteps, STEP_LABEL, type Cell, type Needs, type Step } from "@/lib/shopfloor/rules";
+import { doneAt, goingOn, neededSteps, STEP_LABEL, type Cell, type Needs, type Step } from "@/lib/shopfloor/rules";
 import { cn } from "@/lib/utils";
 import { STEP_ICON, type FloorCasting } from "./SectionBoard";
 import { ItemPicture } from "./ui";
@@ -59,19 +59,26 @@ function Head({ name, photoUrl, qty, note, onOpen }: { name: string; photoUrl: s
 
 const Actions = ({ children }: { children: ReactNode }) => <div className="relative z-10 flex gap-2">{children}</div>;
 
-export function CastingCard({ casting, cell, lifted, canWrite, onOpen, onDone, onSome }: { casting: FloorCasting; cell: Cell; lifted?: boolean; canWrite?: boolean; onOpen?: () => void; onDone?: () => void; onSome?: () => void }) {
+export function CastingCard({ casting, cell, lifted, canWrite, onOpen, onDone, onSome, onUndo }: { casting: FloorCasting; cell: Cell; lifted?: boolean; canWrite?: boolean; onOpen?: () => void; onDone?: () => void; onSome?: () => void; onUndo?: () => void }) {
   const column = columnOf(cell);
+  const going = goingOn(cell);
   const left = neededSteps(casting).filter((step) => !doneAt(cell.place).includes(step)).length;
-  const note = column === "ready" ? "All work done" : cell.work ? `In ${STEP_LABEL[cell.work].toLowerCase()}` : `${left} pending`;
+  const note = column === "ready" ? "All work done" : going ? `In ${STEP_LABEL[going].toLowerCase()}` : `${left} pending`;
   return (
     <article style={tone(column)} className={cn("relative space-y-3 rounded-2xl p-3 select-none", styles.card, lifted && styles.lifted)}>
       <Head name={casting.name} photoUrl={casting.photoUrl} qty={cell.qty} note={note} onOpen={onOpen} />
       <StepTrack casting={casting} cell={cell} />
-      {cell.work && canWrite && (
+      {going && canWrite && (
         <Actions>
           <Button type="button" onClick={onDone} className="h-10 flex-1 rounded-xl bg-[#4fdc9c] font-semibold text-[#06281a] hover:bg-[#74e8b3]"><Check strokeWidth={3} />{cell.qty > 1 ? `All ${fmt(cell.qty)} done` : "Done"}</Button>
           {cell.qty > 1 && <Button type="button" variant="outline" onClick={onSome} className="h-10 rounded-xl border-white/15 bg-white/5 px-3.5">Some</Button>}
         </Actions>
+      )}
+      {cell.work && !going && (
+        <div className="flex items-center gap-2">
+          <p className="flex h-10 flex-1 items-center justify-center gap-2 rounded-xl bg-[#4fdc9c]/15 text-sm font-semibold text-[#8ff0c0]"><Check className="size-4" strokeWidth={3} aria-hidden="true" />Completed</p>
+          {canWrite && <Actions><Button type="button" variant="outline" onClick={onUndo} className="h-10 rounded-xl border-white/15 bg-white/5 px-3.5"><Undo2 />Undo</Button></Actions>}
+        </div>
       )}
     </article>
   );

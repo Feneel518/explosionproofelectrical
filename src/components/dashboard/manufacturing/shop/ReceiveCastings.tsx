@@ -19,7 +19,7 @@ export function ReceiveCastings({ maker, balanceKg, castings, terms, today }: { 
   const { pending, run } = useShopAction();
   const [lines, setLines] = React.useState<Line[]>([]);
   const [extra, setExtra] = React.useState(() => emptyExtra(today));
-  const { query, setQuery, found } = useSearch(castings, (row) => row.name);
+  const { query, setQuery, found } = useSearch(castings, (row) => row.search);
   const vendor = maker.kind === "VENDOR";
   const set = (key: string, patch: Partial<Line>) => setLines((rows) => rows.map((row) => (row.key === key ? { ...row, ...patch } : row)));
   const add = (casting: CastingInfo) => {

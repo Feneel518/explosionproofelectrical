@@ -37,7 +37,7 @@ function CastingSetupForm({ casting, close }: { casting: CastingInfo; close: () 
 
 /** Pieces already on the floor when the book starts, or a count correction. */
 export function OpeningPiecesDialog({ casting, today, ...opener }: { casting: CastingInfo; today: string } & Opener) {
-  return <ActionDialog {...opener} title={`Count ${casting.name}`} description="Choose where the pieces are lying, then enter how many you counted there.">{(close) => <OpeningPieces casting={casting} today={today} close={close} />}</ActionDialog>;
+  return <ActionDialog {...opener} title={`Count ${casting.name}`} description="Choose what is done on the pieces lying in stock, then enter how many you counted. Pieces in a section are counted from their card on the Board.">{(close) => <OpeningPieces casting={casting} today={today} close={close} />}</ActionDialog>;
 }
 const PLACE_HINT: Partial<Record<Place, string>> = {
   NEW: "Not machined or drilled yet", PAINT: "Machining and drilling both done", STOCK: "All work done. This is the On Hand figure in Inventory",

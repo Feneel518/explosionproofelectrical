@@ -12,6 +12,8 @@ export const WORK_PLACES: Place[] = ["NEW", "MACHINED", "DRILLED", "PAINTED", "M
 export const FLOOR_PLACES: Place[] = [...WORK_PLACES, "PAINT"];
 /** Places where pieces can be counted or rejected. Pieces in assembly belong to a product, so they are started, finished or put back instead. */
 export const COUNT_PLACES: Place[] = [...FLOOR_PLACES, "STOCK"];
+/** Castings counted in one entry. */
+export const COUNT_MANY_MAX = 100;
 export const STEP_LABEL: Record<Step, string> = { MACHINING: "Machining", DRILLING: "Drilling", PAINTING: "Painting" };
 export const PLACE_LABEL: Record<Place, string> = {
   NEW: "New castings", MACHINED: "Machined, not drilled", DRILLED: "Drilled, not machined", PAINT: "Ready to paint", STOCK: "Ready to assemble", ASSEMBLY: "In assembly",
@@ -49,6 +51,12 @@ export function doneAt(place: Place): Step[] {
   }
 }
 
+/** "machining, drilling and painting" */
+export function stepNames(steps: Step[]) {
+  const names = steps.map((step) => STEP_LABEL[step].toLowerCase());
+  return names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0] ?? "";
+}
+
 export const neededSteps = (needs: Needs): Step[] => STEPS.filter((step) => ({ MACHINING: needs.needsMachining, DRILLING: needs.needsDrilling, PAINTING: needs.needsPainting })[step]);
 
 /** The place that says exactly what is done. Work a casting does not need counts as done; once nothing is left it is ready. */
@@ -77,10 +85,12 @@ export function nextPlace(place: Place, step: Step, needs: Needs): Place {
   return placeFor(needs, { machined: done.includes("MACHINING"), drilled: done.includes("DRILLING"), painted: done.includes("PAINTING") });
 }
 
-/** Pieces of one casting lying together: same work done, and the same work going on, if any. */
+/** Pieces of one casting lying together: same work done, and in the same section, if any. */
 export type Cell = { place: Place; work: Step | null; qty: number };
+/** The step being worked on. Null when the pieces wait in stock, or stay in a section whose work is completed. */
+export const goingOn = ({ place, work }: Omit<Cell, "qty">): Step | null => (work && !doneAt(place).includes(work) ? work : null);
 export const cellKey = (castingId: string, cell: { place: Place; work: Step | null }) => `${castingId}:${cell.place}:${cell.work ?? ""}`;
-export const cellLabel = ({ place, work }: { place: Place; work: Step | null }) => (work ? `In ${STEP_LABEL[work].toLowerCase()}` : PLACE_LABEL[place]);
+export const cellLabel = ({ place, work }: { place: Place; work: Step | null }) => (!work ? PLACE_LABEL[place] : goingOn({ place, work }) ? `In ${stepNames([work])}` : `${PLACE_LABEL[place]} (kept in ${stepNames([work])})`);
 
 /** The same pieces after some move from one group to another. An empty target takes them off the floor. */
 export function moveCells(cells: Cell[], from: Omit<Cell, "qty">, to: Omit<Cell, "qty"> | null, qty: number): Cell[] {
@@ -92,6 +102,45 @@ export function moveCells(cells: Cell[], from: Omit<Cell, "qty">, to: Omit<Cell,
     else next.push({ ...to, qty });
   }
   return next.filter((cell) => cell.qty !== 0);
+}
+
+/** Where pieces end up when exactly these steps are done. Unchanged work keeps its place, even if the casting's needs changed since. */
+export function placeWith(place: Place, done: Step[], needs: Needs): Place {
+  const before = doneAt(place);
+  if (before.length === done.length && before.every((step) => done.includes(step))) return place;
+  return placeFor(needs, { machined: done.includes("MACHINING"), drilled: done.includes("DRILLING"), painted: needs.needsPainting && done.includes("PAINTING") });
+}
+
+/** One way a group of pieces can move on the board: the work that is done afterwards, and the section they are in. */
+export type Plan = { label: string; done: Step[]; work: Step | null; kind: "done" | "start" | "back" };
+
+/** Marks a completed step as not done: to do it again in its section, or to wait in stock. */
+export function undoPlans(cell: Omit<Cell, "qty">, step: Step): Plan[] {
+  const done = doneAt(cell.place).filter((row) => row !== step);
+  return [
+    { label: `Not done, keep in ${stepNames([step])}`, done, work: step, kind: "start" },
+    { label: "Not done, back to in stock", done, work: null, kind: "back" },
+  ];
+}
+
+/** The choices for a drop. Empty when the pieces cannot go there. */
+export function plansFor(needs: Needs, cell: Omit<Cell, "qty">, to: Step | "stock" | "ready"): Plan[] {
+  const { place, work } = cell;
+  const done = doneAt(place), left = stepsAt(place, needs), going = goingOn(cell);
+  const name = (steps: Step[], rest: string) => { const text = `${stepNames(steps)} ${rest}`; return text[0].toUpperCase() + text.slice(1); };
+  if (to === work) return [];
+  if (to === "ready") return place === "STOCK" ? [] : [{ label: name(left, "done"), done: STEPS, work: null, kind: "done" }];
+  if (to === "stock") {
+    if (going) return [{ label: name([going], left.length > 1 ? "done" : "done, ready to assemble"), done: [...done, going], work: null, kind: "done" }, { label: "Not done, put back", done, work: null, kind: "back" }];
+    if (work) return [{ label: name([work], "stays done"), done, work: null, kind: "done" }, { label: name([work], "not done"), done: done.filter((step) => step !== work), work: null, kind: "back" }];
+    if (place !== "STOCK") return [];
+    const steps = neededSteps(needs);
+    return [...steps.map((step): Plan => ({ label: name([step], "not done"), done: done.filter((row) => row !== step), work: null, kind: "back" })), ...(steps.length > 1 ? [{ label: "No work done yet", done: [], work: null, kind: "back" } as Plan] : [])];
+  }
+  if (done.includes(to)) return neededSteps(needs).includes(to) ? [{ label: name([to], "not done, do it again"), done: done.filter((step) => step !== to), work: to, kind: "start" }] : [];
+  if (!left.includes(to)) return [];
+  if (!going) return [{ label: `Start ${stepNames([to])}`, done, work: to, kind: "start" }];
+  return [{ label: name([going], `done, start ${stepNames([to])}`), done: [...done, going], work: to, kind: "done" }, { label: name([going], "not done, just move"), done, work: to, kind: "start" }];
 }
 
 export function weightChange(actualPerPiece: number, usualPerPiece: number | null | undefined) {

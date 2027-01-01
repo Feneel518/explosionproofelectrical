@@ -93,6 +93,10 @@ export async function getMakerBalances(db: Db = prisma) {
 export type CastingInfo = {
   id: string; name: string; photoUrl: string | null; standardWeightKg: number | null; usualWeightKg: number | null;
   needsMachining: boolean; needsDrilling: boolean; needsPainting: boolean;
+  /** Products with this casting in their parts list. */
+  usedIn: string[];
+  /** What a search looks in: name, code, drawing number and products. */
+  search: string;
 };
 
 /** Average weight per piece from recent receipts, newest last. */
@@ -114,13 +118,15 @@ export async function getCastings(): Promise<CastingInfo[]> {
   const [rows, history] = await Promise.all([
     prisma.castingMaster.findMany({
       where: { status: "ACTIVE", deletedAt: null }, orderBy: { castingItemName: "asc" },
-      select: { id: true, castingItemName: true, photoUrl: true, standardWeightKg: true, needsMachining: true, needsDrilling: true, needsPainting: true },
+      select: { id: true, castingItemName: true, photoUrl: true, standardWeightKg: true, needsMachining: true, needsDrilling: true, needsPainting: true, castingCode: true, drawingNumber: true,
+        bomItems: { where: { bom: { isActive: true } }, select: { bom: { select: { variant: { select: { variant: true, displayName: true, product: { select: { name: true, displayName: true } } } } } } } } },
     }),
     getWeightHistory(),
   ]);
-  return rows.map(({ castingItemName, standardWeightKg, ...row }) => {
+  return rows.map(({ castingItemName, standardWeightKg, castingCode, drawingNumber, bomItems, ...row }) => {
     const standard = standardWeightKg == null || Number(standardWeightKg) <= 0 ? null : Number(standardWeightKg);
-    return { ...row, name: castingItemName, standardWeightKg: standard, usualWeightKg: standard ?? history.get(row.id)?.at(-1)?.perPiece ?? null };
+    const usedIn = [...new Set(bomItems.map(({ bom: { variant } }) => catalogItemTitle(variant.product, variant)))].sort();
+    return { ...row, usedIn, search: [castingItemName, castingCode, drawingNumber, ...usedIn].filter(Boolean).join(" "), name: castingItemName, standardWeightKg: standard, usualWeightKg: standard ?? history.get(row.id)?.at(-1)?.perPiece ?? null };
   });
 }
 

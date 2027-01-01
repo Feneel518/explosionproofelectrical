@@ -6,8 +6,8 @@ import { requirePermission } from "@/lib/check/permissions";
 import { getUntrackedStockIds } from "@/lib/helpers/inventory/stockTracking";
 import { withSerializableRetry } from "@/lib/prisma/withSerializableRetry";
 import { checkAvailable, FINISHES, leaveAssembly, lockShopBook, neededParts, num, piecesAt, postStock, save, startCounting, text, type EntryInfo, type Move, type Tx, type User } from "@/lib/shopfloor/ledger";
-import { getInAssembly, getLastTerms, getMakerBalances } from "@/lib/shopfloor/queries";
-import { afterJalan, castingAmount, COUNT_PLACES, kg, nextPlace, placeFor, STEP_LABEL, stepsAt, type CastingTerms, type MakerKind, type Place, type RateBasis, type Step } from "@/lib/shopfloor/rules";
+import { getCells, getInAssembly, getLastTerms, getMakerBalances } from "@/lib/shopfloor/queries";
+import { afterJalan, castingAmount, COUNT_MANY_MAX, COUNT_PLACES, doneAt, goingOn, kg, neededSteps, nextPlace, placeFor, placeWith, stepNames, STEPS, stepsAt, type CastingTerms, type MakerKind, type Place, type RateBasis, type Step } from "@/lib/shopfloor/rules";
 
 export type ShopResult = { ok: true; message: string; entryId?: string } | { ok: false; message: string };
 const MAX = 1_000_000;
@@ -172,22 +172,37 @@ async function saveReject(tx: Tx, user: User, info: EntryInfo, input: { castingM
   ]);
 }
 
-/** Sends pieces to machining, drilling or painting, moves them between these, or takes them back. Nothing is marked done. */
-export async function startWorkAction(input: EntryInfo & { castingMasterId: string; place: Place; work?: Step | null; to: Step | null; qty: number }): Promise<ShopResult> {
+/**
+ * Any move on the board. `done` is the work that is done afterwards, so a step can be completed, or marked not done again, and `to` is the section the pieces are in.
+ */
+export async function moveWorkAction(input: EntryInfo & { castingMasterId: string; place: Place; work?: Step | null; done: Step[]; to: Step | null; qty: number }): Promise<ShopResult> {
   return run(async (tx, user) => {
     const casting = await activeCasting(tx, input.castingMasterId);
     const qty = pieces(input.qty, "how many pieces");
-    const work = input.work ?? null;
-    if (input.to === work) throw new Error("These pieces are already there.");
-    if (input.to && !stepsAt(input.place, casting).includes(input.to)) throw new Error(`${casting.castingItemName} does not need ${STEP_LABEL[input.to].toLowerCase()} now.`);
-    const entryId = await save(tx, user, "WORK_START", { ...input, note: `${casting.castingItemName} moved` }, [{ castingMasterId: casting.id, fromPlace: input.place, fromWork: work, toPlace: input.place, toWork: input.to, qty }]);
-    return { entryId, message: input.to ? `${qty} ${casting.castingItemName}: ${STEP_LABEL[input.to].toLowerCase()} started.` : `${qty} ${casting.castingItemName} taken back. ${STEP_LABEL[work!]} is still pending.` };
+    const name = casting.castingItemName, work = input.work ?? null;
+    if (!COUNT_PLACES.includes(input.place)) throw new Error("Choose where the pieces are.");
+    const before = doneAt(input.place), done = STEPS.filter((step) => input.done.includes(step));
+    const toPlace = placeWith(input.place, done, casting);
+    const toWork = toPlace === "STOCK" ? null : input.to;
+    const added = stepsAt(input.place, casting).filter((step) => done.includes(step)), removed = neededSteps(casting).filter((step) => before.includes(step) && !done.includes(step));
+    if (added.length && removed.length) throw new Error("Change one thing at a time.");
+    if (toPlace === input.place && toWork === work) throw new Error("These pieces are already there.");
+    if (toWork && !doneAt(toPlace).includes(toWork) && !stepsAt(toPlace, casting).includes(toWork)) throw new Error(`${name} does not need ${stepNames([toWork])} now.`);
+    const changed = added.length ? added : removed;
+    const entryId = await save(tx, user, added.length ? "WORK" : "WORK_START", { ...input, note: `${name} ${added.length ? "work done" : "moved"}` }, [
+      { castingMasterId: casting.id, fromPlace: input.place, fromWork: work, toPlace, toWork, qty, reason: changed.join(",") || null },
+    ]);
+    const going = toWork && goingOn({ place: toPlace, work: toWork });
+    const what = added.length ? `${stepNames(added)} done${toPlace === "STOCK" ? ", ready to assemble" : going ? `, ${stepNames([going])} started` : ""}`
+      : removed.length ? `${stepNames(removed)} marked not done`
+      : going ? `${stepNames([going])} started` : "moved to in stock";
+    return { entryId, message: `${qty} ${name}: ${what}.` };
   });
 }
 
-/** Marks a step done. `work` is set when it was started on the board, and `next` starts the following step straight away. */
+/** Marks a step done, with any bad pieces. The good ones stay in that section, completed, until they are moved on. */
 export async function doWorkAction(input: EntryInfo & {
-  castingMasterId: string; place: Place; step: Step; work?: Step | null; next?: Step | null; goodQty: number;
+  castingMasterId: string; place: Place; step: Step; work?: Step | null; goodQty: number;
   bad?: ({ qty: number; weightKg: number; reason?: string | null } & RejectTo) | null;
 }): Promise<ShopResult> {
   return run(async (tx, user) => {
@@ -195,17 +210,17 @@ export async function doWorkAction(input: EntryInfo & {
     const goodQty = pieces(input.goodQty, "the pieces done", true);
     if (!goodQty && !input.bad) throw new Error("Enter how many pieces are done.");
     const fromWork = input.work ?? null;
-    if (fromWork && fromWork !== input.step) throw new Error(`These pieces are in ${STEP_LABEL[fromWork].toLowerCase()}.`);
+    const going = goingOn({ place: input.place, work: fromWork });
+    if (going && going !== input.step) throw new Error(`These pieces are in ${stepNames([going])}.`);
     const toPlace = nextPlace(input.place, input.step, casting);
-    const toWork = input.next ?? null;
-    if (toWork && !stepsAt(toPlace, casting).includes(toWork)) throw new Error(`${casting.castingItemName} does not need ${STEP_LABEL[toWork].toLowerCase()} now.`);
+    const toWork = toPlace === "STOCK" ? null : input.step;
     let entryId: string | undefined;
     if (goodQty) entryId = await save(tx, user, "WORK", { ...input, note: `${casting.castingItemName} work done` }, [{ castingMasterId: casting.id, fromPlace: input.place, fromWork, toPlace, toWork, qty: goodQty, reason: input.step }]);
     if (input.bad) {
       const rejectId = await saveReject(tx, user, input, { castingMasterId: casting.id, place: input.place, work: fromWork, ...input.bad });
       entryId ??= rejectId;
     }
-    return { entryId, message: goodQty ? `${goodQty} ${casting.castingItemName}: ${STEP_LABEL[input.step].toLowerCase()} done${toPlace === "STOCK" ? ", ready to assemble" : toWork ? `, ${STEP_LABEL[toWork].toLowerCase()} started` : ""}.` : "Bad pieces saved." };
+    return { entryId, message: goodQty ? `${goodQty} ${casting.castingItemName}: ${stepNames([input.step])} done${toPlace === "STOCK" ? ", ready to assemble" : ""}.` : "Bad pieces saved." };
   });
 }
 
@@ -225,7 +240,31 @@ export async function rejectPartAction(input: EntryInfo & { rawMaterialId: strin
   });
 }
 
-/** Sets a place to what was physically counted. */
+/** The move that brings a place to its count. */
+const countMove = (item: Pick<Move, "castingMasterId" | "rawMaterialId">, place: Place, work: Step | null, change: number): Move =>
+  ({ ...item, qty: Math.abs(change), ...(change > 0 ? { toPlace: place, toWork: work } : { fromPlace: place, fromWork: work }) });
+
+/** Counts many castings at one place in a single entry. Pieces lying in a section are not part of it, and castings that already match are skipped. */
+export async function countManyAction(input: EntryInfo & { place: Place; rows: { castingMasterId: string; counted: number }[] }): Promise<ShopResult> {
+  return run(async (tx, user) => {
+    if (!COUNT_PLACES.includes(input.place)) throw new Error("Choose where you counted.");
+    const counts = new Map(input.rows.map((row) => [row.castingMasterId, pieces(row.counted, "each count", true)]));
+    if (!counts.size) throw new Error("Enter at least one count.");
+    if (counts.size > COUNT_MANY_MAX) throw new Error(`Save up to ${COUNT_MANY_MAX} castings at a time.`);
+    const active = await tx.castingMaster.count({ where: { id: { in: [...counts.keys()] }, status: "ACTIVE", deletedAt: null } });
+    if (active !== counts.size) throw new Error("A casting on this list was removed. Reload the page and try again.");
+    const cells = await getCells(tx);
+    const moves = [...counts].flatMap(([castingMasterId, counted]) => {
+      const change = counted - (cells.get(castingMasterId)?.find((cell) => cell.place === input.place && !cell.work)?.qty ?? 0);
+      return change ? [countMove({ castingMasterId }, input.place, null, change)] : [];
+    });
+    if (!moves.length) return { message: "The book already matches your counts." };
+    const entryId = await save(tx, user, "COUNT", { ...input, note: "Castings counted" }, moves);
+    return { entryId, message: `${counts.size} ${counts.size === 1 ? "casting" : "castings"} counted.` };
+  });
+}
+
+/** Sets a place to what was physically counted. Pieces in a section have their own count, with `work`. */
 export async function countAction(input: EntryInfo & { castingMasterId?: string | null; rawMaterialId?: string | null; place: Place; work?: Step | null; counted: number }): Promise<ShopResult> {
   return run(async (tx, user) => {
     if (!COUNT_PLACES.includes(input.place)) throw new Error("Choose where you counted.");
@@ -246,7 +285,7 @@ export async function countAction(input: EntryInfo & { castingMasterId?: string 
     }
     const change = kg(input.counted - have);
     if (!change) return { message: `${name} already matches your count.` };
-    const entryId = await save(tx, user, "COUNT", { ...input, note: `${name} counted` }, [{ ...item, qty: Math.abs(change), ...(change > 0 ? { toPlace: input.place, toWork: input.work ?? null } : { fromPlace: input.place, fromWork: input.work ?? null }) }]);
+    const entryId = await save(tx, user, "COUNT", { ...input, note: `${name} counted` }, [countMove(item, input.place, input.work ?? null, change)]);
     return { entryId, message: `${name} set to ${num(input.counted)}.` };
   });
 }

@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { load } = require('./test-loader.cjs');
-const { afterJalan, billCheck, canFinish, canMake, canStart, castingAmount, moveCells, nextPlace, partsFor, partsLeaving, placeFor, stepsAt, weightChange } = load('src/lib/shopfloor/rules');
+const { afterJalan, billCheck, canFinish, canMake, canStart, castingAmount, goingOn, moveCells, nextPlace, partsFor, partsLeaving, placeFor, placeWith, plansFor, stepsAt, undoPlans, weightChange } = load('src/lib/shopfloor/rules');
 const all = { needsMachining: true, needsDrilling: true, needsPainting: true };
 
 test('jalan leaves the castings a foundry man owes', () => {
@@ -39,6 +39,28 @@ test('part of a group can move while the rest stays', () => {
   const started = moveCells(cells, cells[0], { place: 'NEW', work: 'DRILLING' }, 10);
   assert.deepEqual(started, [{ place: 'NEW', work: null, qty: 31 }, { place: 'NEW', work: 'DRILLING', qty: 10 }]);
   assert.deepEqual(moveCells(started, started[1], { place: 'NEW', work: null }, 10), cells);
+});
+
+test('completed pieces stay in their section and can be marked not done', () => {
+  const drilled = { place: 'DRILLED', work: 'DRILLING' };
+  assert.equal(goingOn({ place: 'NEW', work: 'DRILLING' }), 'DRILLING');
+  assert.equal(goingOn(drilled), null);
+  const [again, back] = undoPlans(drilled, 'DRILLING');
+  assert.deepEqual([placeWith('DRILLED', again.done, all), again.work], ['NEW', 'DRILLING']);
+  assert.deepEqual([placeWith('DRILLED', back.done, all), back.work], ['NEW', null]);
+  assert.deepEqual(plansFor(all, drilled, 'MACHINING'), [{ label: 'Start machining', done: ['DRILLING'], work: 'MACHINING', kind: 'start' }]);
+  assert.deepEqual(plansFor(all, drilled, 'stock').map((plan) => placeWith('DRILLED', plan.done, all)), ['DRILLED', 'NEW']);
+});
+
+test('dropping on ready marks all the work left as done, and ready pieces can come back', () => {
+  const [plan] = plansFor(all, { place: 'NEW', work: null }, 'ready');
+  assert.equal(plan.label, 'Machining, drilling and painting done');
+  assert.equal(placeWith('NEW', plan.done, all), 'STOCK');
+  assert.equal(plansFor(all, { place: 'MACHINED', work: 'DRILLING' }, 'ready')[0].label, 'Drilling and painting done');
+  assert.deepEqual(plansFor(all, { place: 'STOCK', work: null }, 'stock').map((row) => placeWith('STOCK', row.done, all)), ['DRILLED_PAINTED', 'MACHINED_PAINTED', 'PAINT', 'NEW']);
+  const noPaint = { ...all, needsPainting: false };
+  assert.equal(placeWith('STOCK', plansFor(noPaint, { place: 'STOCK', work: null }, 'DRILLING')[0].done, noPaint), 'MACHINED');
+  assert.deepEqual(plansFor(noPaint, { place: 'STOCK', work: null }, 'PAINTING'), []);
 });
 
 test('castings skip work they do not need', () => {

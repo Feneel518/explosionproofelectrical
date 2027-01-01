@@ -112,6 +112,17 @@ export function SearchBox({ value, onChange, label }: { value: string; onChange:
   );
 }
 
+/** A list made on the server, with a search box over it. */
+export function SearchList({ label, items }: { label: string; items: { id: string; search: string; row: React.ReactNode }[] }) {
+  const { query, setQuery, found } = useSearch(items, (item) => item.search);
+  return (
+    <>
+      <div className="border-b p-3"><SearchBox label={label} value={query} onChange={setQuery} /></div>
+      {found.length ? <ul className="divide-y">{found.map((item) => <React.Fragment key={item.id}>{item.row}</React.Fragment>)}</ul> : <p className="px-5 py-12 text-center text-sm text-muted-foreground">Nothing found for “{query}”.</p>}
+    </>
+  );
+}
+
 /** Date and note stay folded away because today is nearly always right. */
 export type Extra = { date: string; workerName: string; notes: string; billNo: string };
 export const emptyExtra = (today: string): Extra => ({ date: today, workerName: "", notes: "", billNo: "" });

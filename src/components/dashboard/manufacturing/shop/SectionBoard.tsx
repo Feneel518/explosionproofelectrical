@@ -8,7 +8,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { countAction, doWorkAction, rejectCastingAction } from "@/lib/actions/dashboard/manufacturing/shop/shopActions";
 import { fmt } from "@/lib/shopfloor/format";
 import type { CastingInfo, Metal } from "@/lib/shopfloor/queries";
-import { cellKey, cellLabel, kg, STEP_LABEL, stepsAt, WORK_PLACES, type Cell, type Place, type Step } from "@/lib/shopfloor/rules";
+import { cellKey, cellLabel, goingOn, kg, STEP_LABEL, stepsAt, WORK_PLACES, type Cell, type Place, type Step } from "@/lib/shopfloor/rules";
 import { Empty, Panel, Row, Rows } from "./Layout";
 import { ActionDialog, BigNumber, Choice, emptyExtra, ItemPicture, MoreDetails, MoreMenu, SaveButton, SearchBox, useSearch, useShopAction } from "./ui";
 
@@ -28,7 +28,7 @@ const ASSEMBLY = "assembly";
 /** Castings by section, then assembly, which works by product. `none` shows while there are no castings at all. */
 export function SectionBoard({ castings, tab, assembly, inAssembly, none, ...shared }: { castings: FloorCasting[]; tab?: string; assembly: React.ReactNode; inAssembly: number; none: React.ReactNode } & Shared) {
   const [open, setOpen] = React.useState(tab === ASSEMBLY || TABS.some((row) => row.key === tab) ? tab! : "work");
-  const { query, setQuery, found } = useSearch(castings, (row) => row.name);
+  const { query, setQuery, found } = useSearch(castings, (row) => row.search);
   return (
     <Tabs value={open} onValueChange={setOpen} className="gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -36,7 +36,7 @@ export function SectionBoard({ castings, tab, assembly, inAssembly, none, ...sha
           {TABS.map(({ key, title, places }) => <TabsTrigger key={key} value={key} className="max-sm:h-11 sm:px-4">{title}<span className="tabular-nums opacity-80">{fmt(castings.reduce((sum, row) => sum + row.cells.reduce((all, cell) => all + (places.includes(cell.place) ? Math.max(0, cell.qty) : 0), 0), 0))}</span></TabsTrigger>)}
           <TabsTrigger value={ASSEMBLY} className="max-sm:h-11 sm:px-4">Assembly<span className="tabular-nums opacity-80">{fmt(inAssembly)}</span></TabsTrigger>
         </TabsList>
-        {castings.length > 6 && open !== ASSEMBLY && <div className="w-full sm:w-72"><SearchBox label="Search castings" value={query} onChange={setQuery} /></div>}
+        {castings.length > 6 && open !== ASSEMBLY && <div className="w-full sm:w-72"><SearchBox label="Search casting or product" value={query} onChange={setQuery} /></div>}
       </div>
       {TABS.map(({ key, places, empty }) => {
         const rows = found.flatMap((casting) => places.flatMap((place) => casting.cells.filter((cell) => cell.place === place && cell.qty > 0)).map((cell) => ({ casting, cell })));
@@ -49,7 +49,8 @@ export function SectionBoard({ castings, tab, assembly, inAssembly, none, ...sha
 
 function PieceRow({ casting, cell, ...shared }: { casting: FloorCasting; cell: Cell } & Shared) {
   const { place, work, qty: waiting } = cell;
-  const steps = work ? [work] : stepsAt(place, casting);
+  const going = goingOn(cell);
+  const steps = going ? [going] : stepsAt(place, casting);
   return (
     <Row picture={<ItemPicture name={casting.name} photoUrl={casting.photoUrl} />} title={casting.name} note={cellLabel(cell)} figure={fmt(waiting)} figureNote={waiting === 1 ? "piece" : "pieces"} actionsClass={place === "STOCK" ? undefined : steps.length === 1 ? "sm:w-48" : steps.length === 2 ? "sm:w-[22rem]" : "sm:w-[31rem]"} actions={shared.canWrite && <>
       {steps.map((step) => {

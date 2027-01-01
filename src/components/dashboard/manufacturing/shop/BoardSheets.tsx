@@ -1,14 +1,14 @@
 "use client";
 
 import * as React from "react";
-import { ArrowRight, Check, Hash, ThumbsDown, Undo2, Wrench } from "lucide-react";
+import { ArrowRight, Check, Hash, PackageCheck, ThumbsDown, Undo2, Wrench } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { addToAssemblyAction } from "@/lib/actions/dashboard/manufacturing/shop/shopActions";
 import { fmt } from "@/lib/shopfloor/format";
 import type { AssemblyJob, Buildable } from "@/lib/shopfloor/queries";
-import { canStart, cellLabel, nextPlace, STEP_LABEL, stepsAt, type Cell, type Step } from "@/lib/shopfloor/rules";
+import { canStart, cellLabel, doneAt, goingOn, neededSteps, plansFor, STEP_LABEL, stepNames, stepsAt, undoPlans, type Cell, type Plan, type Step } from "@/lib/shopfloor/rules";
 import { AssembleForm, LeaveForm } from "./AssemblyBoard";
 import { PartBar, StepTrack } from "./BoardCards";
 import { CountPieces, RejectForm, STEP_ICON, WorkForm, type FloorCasting, type Shared } from "./SectionBoard";
@@ -18,38 +18,20 @@ import { BigNumber, ItemPicture, SearchBox, useSearch, useShopAction } from "./u
 export type Sheet =
   | { kind: "casting"; casting: FloorCasting; cell: Cell }
   | { kind: "move"; casting: FloorCasting; cell: Cell; to: Step | "stock" | "ready" }
+  | { kind: "undo"; casting: FloorCasting; cell: Cell; step: Step }
   | { kind: "some" | "bad" | "count"; casting: FloorCasting; cell: Cell }
   | { kind: "pick"; casting: FloorCasting | null }
   | { kind: "start"; product: Buildable; casting: FloorCasting | null }
   | { kind: "job" | "finish" | "back"; job: AssemblyJob }
   | { kind: "add"; job: AssemblyJob; partId?: string };
 
-/** One way a group of pieces can move: with its current work marked done, or not. */
-export type Plan = { label: string; done: boolean; next: Step | null };
-
-/** The choices for a drop. Empty when the pieces cannot go there. */
-export function plansFor(casting: FloorCasting, cell: Cell, to: Step | "stock" | "ready"): Plan[] {
-  const { place, work } = cell;
-  if (place === "STOCK" || to === work) return [];
-  if (!work) return to !== "stock" && to !== "ready" && stepsAt(place, casting).includes(to) ? [{ label: `Start ${STEP_LABEL[to].toLowerCase()}`, done: false, next: to }] : [];
-  const after = nextPlace(place, work, casting);
-  if (to === "ready") return after === "STOCK" ? [{ label: `${STEP_LABEL[work]} done`, done: true, next: null }] : [];
-  if (to === "stock") return [{ label: `${STEP_LABEL[work]} done`, done: true, next: null }, { label: "Not done, put back", done: false, next: null }];
-  return [
-    ...(stepsAt(after, casting).includes(to) ? [{ label: `${STEP_LABEL[work]} done, start ${STEP_LABEL[to].toLowerCase()}`, done: true, next: to }] : []),
-    ...(stepsAt(place, casting).includes(to) ? [{ label: `${STEP_LABEL[work]} not done, just move`, done: false, next: to }] : []),
-  ];
-}
-
-export const pendingText = (casting: FloorCasting, cell: Cell) => {
-  const names = stepsAt(cell.place, casting).map((step) => STEP_LABEL[step].toLowerCase());
-  return names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0] ?? "";
-};
+export const pendingText = (casting: FloorCasting, cell: Cell) => stepNames(stepsAt(cell.place, casting));
 
 export function sheetTitle(sheet: Sheet): { title: string; description?: string; wide?: boolean } {
   switch (sheet.kind) {
     case "casting": return { title: sheet.casting.name, description: `${fmt(sheet.cell.qty)} here. ${cellLabel(sheet.cell)}.` };
-    case "move": return { title: sheet.to === "stock" || sheet.to === "ready" ? sheet.casting.name : `Move to ${STEP_LABEL[sheet.to].toLowerCase()}`, description: `${sheet.casting.name}. ${fmt(sheet.cell.qty)} here.` };
+    case "move": return { title: sheet.to === "ready" ? "Ready to assemble" : sheet.to === "stock" ? "Back to in stock" : `Move to ${STEP_LABEL[sheet.to].toLowerCase()}`, description: `${sheet.casting.name}. ${fmt(sheet.cell.qty)} here.` };
+    case "undo": return { title: `Undo ${stepNames([sheet.step])}`, description: `${sheet.casting.name}. ${fmt(sheet.cell.qty)} here.` };
     case "some": return { title: `${STEP_LABEL[sheet.cell.work!]} done`, description: `${sheet.casting.name}. ${fmt(sheet.cell.qty)} here.` };
     case "bad": return { title: "Bad pieces", description: `${sheet.casting.name}. ${fmt(sheet.cell.qty)} here.` };
     case "count": return { title: `Count ${sheet.casting.name}`, description: `${cellLabel(sheet.cell)}: the book says ${fmt(sheet.cell.qty)}.` };
@@ -68,7 +50,8 @@ export function SheetBody({ sheet, ...props }: { sheet: Sheet } & Props) {
   const { close, workers, today } = props;
   switch (sheet.kind) {
     case "casting": return <CastingSheet {...sheet} {...props} />;
-    case "move": return <MoveForm {...sheet} {...props} />;
+    case "move": return <MoveForm {...sheet} plans={plansFor(sheet.casting, sheet.cell, sheet.to)} {...props} />;
+    case "undo": return <MoveForm {...sheet} plans={undoPlans(sheet.cell, sheet.step)} {...props} />;
     case "some": return <WorkForm {...props} casting={sheet.casting} place={sheet.cell.place} work={sheet.cell.work} step={sheet.cell.work!} waiting={sheet.cell.qty} />;
     case "bad": return <RejectForm {...props} casting={sheet.casting} place={sheet.cell.place} work={sheet.cell.work} waiting={sheet.cell.qty} />;
     case "count": return <CountPieces castingId={sheet.casting.id} place={sheet.cell.place} work={sheet.cell.work} today={today} close={close} />;
@@ -88,7 +71,9 @@ const Big = ({ icon: Icon, children, ...props }: React.ComponentProps<typeof But
 /** Everything that can be done without dragging, for phones and keyboards. */
 function CastingSheet({ casting, cell, canWrite, go }: { casting: FloorCasting; cell: Cell } & Props) {
   const ready = cell.place === "STOCK";
-  const steps = ready ? [] : stepsAt(cell.place, casting).filter((step) => step !== cell.work);
+  const going = goingOn(cell);
+  const steps = ready ? [] : stepsAt(cell.place, casting).filter((step) => step !== going);
+  const completed = neededSteps(casting).filter((step) => doneAt(cell.place).includes(step));
   return (
     <div className="space-y-5">
       <div className="flex items-center gap-4">
@@ -97,27 +82,28 @@ function CastingSheet({ casting, cell, canWrite, go }: { casting: FloorCasting; 
       </div>
       <StepTrack casting={casting} cell={cell} />
       {canWrite && <div className="space-y-2">
-        {cell.work && <Big icon={Check} variant="default" onClick={() => go({ kind: "some", casting, cell })}>{STEP_LABEL[cell.work]} done</Big>}
+        {going && <Big icon={Check} variant="default" onClick={() => go({ kind: "some", casting, cell })}>{STEP_LABEL[going]} done</Big>}
         {ready && <Big icon={Wrench} variant="default" onClick={() => go({ kind: "pick", casting })}>Put into assembly</Big>}
         {steps.map((step) => <Big key={step} icon={STEP_ICON[step]} onClick={() => go({ kind: "move", casting, cell, to: step })}>Move to {STEP_LABEL[step].toLowerCase()}</Big>)}
-        {cell.work && <Big icon={Undo2} onClick={() => go({ kind: "move", casting, cell, to: "stock" })}>Take out of {STEP_LABEL[cell.work].toLowerCase()}</Big>}
+        {!ready && <Big icon={PackageCheck} onClick={() => go({ kind: "move", casting, cell, to: "ready" })}>All work done, ready to assemble</Big>}
+        {cell.work && <Big icon={Undo2} onClick={() => go({ kind: "move", casting, cell, to: "stock" })}>Take out of {stepNames([cell.work])}</Big>}
+        {completed.map((step) => <Big key={`undo-${step}`} icon={Undo2} onClick={() => go({ kind: "undo", casting, cell, step })}>Undo {stepNames([step])}</Big>)}
         <div className="grid grid-cols-2 gap-2"><Big icon={ThumbsDown} onClick={() => go({ kind: "bad", casting, cell })}>Bad pieces</Big><Big icon={Hash} onClick={() => go({ kind: "count", casting, cell })}>Count</Big></div>
       </div>}
     </div>
   );
 }
 
-function MoveForm({ casting, cell, to, move }: { casting: FloorCasting; cell: Cell; to: Step | "stock" | "ready" } & Props) {
+function MoveForm({ casting, cell, plans, move }: { casting: FloorCasting; cell: Cell; plans: Plan[] } & Props) {
   const [qty, setQty] = React.useState(String(cell.qty));
   const count = Number(qty || 0);
-  const plans = plansFor(casting, cell, to);
   const bad = count < 1 || count > cell.qty;
   return (
     <form className="space-y-5" onSubmit={(event) => { event.preventDefault(); if (!bad && plans.length === 1) move(casting, cell, plans[0], count); }}>
       <BigNumber label="How many pieces?" value={qty} max={cell.qty} onChange={setQty} hint={count > 0 && count < cell.qty ? `${fmt(cell.qty - count)} stay where they are.` : undefined} />
       <div className="space-y-2">{plans.map((plan, index) => (
         <Button key={plan.label} type={plans.length === 1 ? "submit" : "button"} variant={index ? "outline" : "default"} disabled={bad} className="h-12 w-full rounded-xl text-base whitespace-normal" onClick={plans.length === 1 ? undefined : () => move(casting, cell, plan, count)}>
-          {plan.done ? <Check strokeWidth={3} /> : plan.next ? <ArrowRight /> : <Undo2 />}{plan.label}
+          {plan.kind === "done" ? <Check strokeWidth={3} /> : plan.kind === "start" ? <ArrowRight /> : <Undo2 />}{plan.label}
         </Button>
       ))}</div>
     </form>

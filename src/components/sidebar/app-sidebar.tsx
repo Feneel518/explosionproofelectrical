@@ -128,6 +128,10 @@ const data: { navMain: NavigationGroup[] } = {
           url: "/dashboard/manufacturing/book",
         },
         {
+          title: "Workers' phones",
+          url: "/dashboard/manufacturing/workers",
+        },
+        {
           title: "Old casting jobs",
           url: "/dashboard/manufacturing/casting-jobs",
         },

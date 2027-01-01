@@ -2,6 +2,8 @@
 
 export type Place = "NEW" | "MACHINED" | "DRILLED" | "PAINT" | "STOCK" | "ASSEMBLY" | "PAINTED" | "MACHINED_PAINTED" | "DRILLED_PAINTED";
 export type Step = "MACHINING" | "DRILLING" | "PAINTING";
+/** What one worker does. Each worker sees and enters only this. */
+export type Section = Step | "ASSEMBLY";
 export type Needs = { needsMachining: boolean; needsDrilling: boolean; needsPainting: boolean };
 export type MakerKind = "FOUNDRY" | "DIE_HOLDER" | "VENDOR";
 export type RateBasis = "KG" | "PIECE";
@@ -91,6 +93,22 @@ export type Cell = { place: Place; work: Step | null; qty: number };
 export const goingOn = ({ place, work }: Omit<Cell, "qty">): Step | null => (work && !doneAt(place).includes(work) ? work : null);
 export const cellKey = (castingId: string, cell: { place: Place; work: Step | null }) => `${castingId}:${cell.place}:${cell.work ?? ""}`;
 export const cellLabel = ({ place, work }: { place: Place; work: Step | null }) => (!work ? PLACE_LABEL[place] : goingOn({ place, work }) ? `In ${stepNames([work])}` : `${PLACE_LABEL[place]} (kept in ${stepNames([work])})`);
+
+/**
+ * Pieces a worker can finish a step on, in the order they are used up: first those already in the section, then the ones
+ * nobody is working on, most finished first. Pieces going on in another section are left alone.
+ */
+export function cellsFor(step: Step, needs: Needs, cells: Cell[]): (Cell & { mine: boolean })[] {
+  return cells.filter((cell) => cell.qty > 0 && FLOOR_PLACES.includes(cell.place) && stepsAt(cell.place, needs).includes(step))
+    .map((cell) => ({ ...cell, mine: goingOn(cell) === step })).filter((cell) => cell.mine || !goingOn(cell))
+    .sort((a, b) => Number(b.mine) - Number(a.mine) || doneAt(b.place).length - doneAt(a.place).length);
+}
+
+/** Spreads a number over the cells, in their order. */
+export function takeFrom<T extends { qty: number }>(cells: T[], qty: number): T[] {
+  let left = qty;
+  return cells.flatMap((cell) => { const take = Math.min(cell.qty, left); left -= take; return take > 0 ? [{ ...cell, qty: take }] : []; });
+}
 
 /** The same pieces after some move from one group to another. An empty target takes them off the floor. */
 export function moveCells(cells: Cell[], from: Omit<Cell, "qty">, to: Omit<Cell, "qty"> | null, qty: number): Cell[] {

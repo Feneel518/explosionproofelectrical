@@ -16,7 +16,8 @@ export function describeEntry(entry: BookEntry): { title: string; detail: string
   const casting = move?.castingMaster?.castingItemName ?? "Casting";
   const metal = move?.rawMaterial?.companyItemName ?? "Metal";
   const who = entry.maker?.name ?? "";
-  const qty = Number(move?.qty ?? 0);
+  // Work can be taken from several places at once.
+  const qty = entry.moves.reduce((sum, row) => sum + (entry.kind === "WORK" || row === move ? Number(row.qty) : 0), 0);
   const product = `${entry.qty} ${entry.variant ? catalogItemTitle(entry.variant.product, entry.variant) : "products"}`;
   const more = [entry.workerName, entry.billNo && `Bill ${entry.billNo}`, entry.notes].filter(Boolean).join(" · ");
   const text = (title: string, ...detail: (string | null | undefined | false)[]) => ({ title, detail: [...detail, more].filter(Boolean).join(" · ") });

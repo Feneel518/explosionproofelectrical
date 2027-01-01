@@ -1,15 +1,18 @@
 import "server-only";
 import type { Prisma, ShopEntryKind } from "@prisma/client";
+import { revalidatePath } from "next/cache";
 import { getFinancialYearLabel } from "@/lib/helpers/globalHelpers/financialYear";
 import { postStockMovement } from "@/lib/helpers/inventory/postStockMovement";
+import { withSerializableRetry } from "@/lib/prisma/withSerializableRetry";
 import { getCells, getInAssembly } from "./queries";
 import { getUntrackedStockIds } from "@/lib/helpers/inventory/stockTracking";
 import { cellLabel, kg, partsLeaving, type NeededPart, type Place, type Step } from "./rules";
 
 export type Tx = Prisma.TransactionClient;
-export type User = { id: string; email?: string | null };
+export type User = { id: string; email?: string | null; name?: string | null };
 export type Move = Omit<Prisma.ShopMoveUncheckedCreateWithoutEntryInput, "qty" | "weightKg" | "accountKg"> & { qty: number; weightKg?: number | null; accountKg?: number };
-export type EntryInfo = { date?: string | null; workerName?: string | null; notes?: string | null; billNo?: string | null };
+/** `id` is made by the phone, so a save sent twice on a bad line is found again instead of counted twice. */
+export type EntryInfo = { date?: string | null; workerName?: string | null; notes?: string | null; billNo?: string | null; id?: string };
 
 export const text = (value: string | null | undefined, max: number) => value?.trim().slice(0, max) || null;
 export const num = (value: number) => Number(value.toLocaleString("en-US", { maximumFractionDigits: 3, useGrouping: false }));
@@ -18,6 +21,26 @@ export const FINISHES: ShopEntryKind[] = ["ASSEMBLY", "ASSEMBLY_DONE"];
 
 /** One shop, one book: entries are saved one after another. */
 export const lockShopBook = (tx: Tx) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('shop-book', 0))`;
+
+export type ShopResult = { ok: true; message: string; entryId?: string } | { ok: false; message: string };
+
+/** Saves one thing in the shop book, for someone already checked to be allowed to. */
+export async function runShop(user: User, work: (tx: Tx, user: User) => Promise<{ message: string; entryId?: string }>): Promise<ShopResult> {
+  try {
+    const done = await withSerializableRetry(async (tx) => {
+      await lockShopBook(tx);
+      return work(tx, user);
+    });
+    revalidatePath("/dashboard/manufacturing", "layout");
+    revalidatePath("/dashboard/inventory", "layout");
+    return { ok: true, ...done };
+  } catch (error) {
+    console.error("Shop entry failed", error);
+    // Database errors carry a code and internal detail; the messages thrown here do not.
+    const readable = error instanceof Error && !("code" in error) && !error.name.startsWith("Prisma");
+    return { ok: false, message: readable ? error.message : "This could not be saved. Reload the page and try again." };
+  }
+}
 
 /** Dates come from date inputs and mean that day in India. Today keeps the current time. */
 function entryDate(value?: string | null) {
@@ -91,7 +114,7 @@ export async function save(tx: Tx, user: User, kind: ShopEntryKind, info: EntryI
   const { value: entryNo } = await tx.fiscalCounter.upsert({ where: { key }, create: { key, value: 1 }, update: { value: { increment: 1 } }, select: { value: true } });
   const entry = await tx.shopEntry.create({
     data: {
-      entryNo, entryFy, kind, date, makerId: info.makerId ?? null, variantId: info.variantId ?? null, qty: info.variantId ? info.qty : null,
+      ...(info.id && { id: info.id }), entryNo, entryFy, kind, date, makerId: info.makerId ?? null, variantId: info.variantId ?? null, qty: info.variantId ? info.qty : null,
       billNo: text(info.billNo, 80), workerName: text(info.workerName, 120), notes: text(info.notes, 500), createdById: user.id,
       moves: { create: moves.map((move, sortOrder) => ({ ...move, sortOrder })) },
     },
@@ -128,4 +151,36 @@ export async function leaveAssembly(tx: Tx, user: User, info: EntryInfo & { vari
     ...stock.map((part): Move => ({ ...part, fromPlace: "STOCK", toPlace: null })),
   ];
   return save(tx, user, finished ? "ASSEMBLY_DONE" : "ASSEMBLY_BACK", { ...info, note: finished ? "Assembly finished" : "Put back from assembly" }, moves, allowShort);
+}
+
+/** Takes the counted parts of a product off the shelf. */
+export async function takeParts(tx: Tx, variantId: string, qty: number, toPlace: "ASSEMBLY" | null) {
+  const needed = await neededParts(tx, variantId);
+  if (!needed) throw new Error("Make a parts list for this product first.");
+  return needed.map(({ perUnit, ...part }): Move => ({ ...part, fromPlace: "STOCK", toPlace, qty: kg(perUnit * qty) }));
+}
+
+/** Takes an entry back. The entry stays in the book, marked as undone. */
+export async function undoEntry(tx: Tx, user: User, entryId: string) {
+  const entry = await tx.shopEntry.findUnique({ where: { id: entryId }, include: { moves: { orderBy: { sortOrder: "asc" } } } });
+  if (!entry) throw new Error("Entry not found.");
+  if (entry.undoneAt) throw new Error("This entry is already undone.");
+  const moves = entry.moves.map((move) => ({ rawMaterialId: move.rawMaterialId, castingMasterId: move.castingMasterId, fromPlace: move.fromPlace, toPlace: move.toPlace, fromWork: move.fromWork, toWork: move.toWork, qty: Number(move.qty) }));
+  await checkAvailable(tx, moves.map((move) => ({ ...move, fromPlace: move.toPlace, fromWork: move.toWork })), true);
+  if (entry.kind === "ASSEMBLY_START" && entry.variantId && (await tx.shopEntry.count({ where: { kind: "ASSEMBLY_ADD", variantId: entry.variantId, undoneAt: null, createdAt: { gt: entry.createdAt } } }))) {
+    const since = await tx.shopEntry.count({ where: { kind: { in: ["ASSEMBLY_DONE", "ASSEMBLY_BACK"] }, variantId: entry.variantId, undoneAt: null, createdAt: { gt: entry.createdAt } } });
+    throw new Error(since ? "Some of these are already finished or put back. Undo the later entry first." : "Parts were added to these later. Undo that entry first.");
+  }
+  if ((entry.kind === "ASSEMBLY_START" || entry.kind === "ASSEMBLY_ADD") && entry.variantId) {
+    const job = (await getInAssembly(tx, entry.variantId)).get(entry.variantId);
+    const gone = moves.some((move) => (job?.parts.find((part) => part.rawMaterialId === move.rawMaterialId && part.castingMasterId === move.castingMasterId)?.qty ?? 0) < move.qty);
+    if ((job?.qty ?? 0) < (entry.qty ?? 0) || gone) throw new Error("Some of these are already finished or put back. Undo the later entry first.");
+  }
+  if (entry.variantId && entry.qty && FINISHES.includes(entry.kind)) {
+    const balance = await tx.stockBalance.findUnique({ where: { productVariantId: entry.variantId }, select: { qtyOnHand: true } });
+    if (Number(balance?.qtyOnHand ?? 0) < entry.qty) throw new Error("These products are already sold or sent out.");
+  }
+  await tx.shopEntry.update({ where: { id: entry.id }, data: { undoneAt: new Date(), undoneById: user.id } });
+  await postStock(tx, { id: entry.id, kind: entry.kind, label: `Shop ${entry.entryNo}`, variantId: entry.variantId, qty: entry.qty, date: new Date(), actor: user.email ?? user.name ?? null, note: `entry ${entry.entryNo}` }, moves, user, true);
+  return { message: `Entry ${entry.entryNo} undone.` };
 }

@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { load } = require('./test-loader.cjs');
-const { afterJalan, billCheck, canFinish, canMake, canStart, castingAmount, goingOn, moveCells, nextPlace, partsFor, partsLeaving, placeFor, placeWith, plansFor, stepsAt, undoPlans, weightChange } = load('src/lib/shopfloor/rules');
+const { afterJalan, billCheck, canFinish, canMake, canStart, castingAmount, cellsFor, goingOn, moveCells, nextPlace, partsFor, partsLeaving, placeFor, placeWith, plansFor, stepsAt, takeFrom, undoPlans, weightChange } = load('src/lib/shopfloor/rules');
 const all = { needsMachining: true, needsDrilling: true, needsPainting: true };
 
 test('jalan leaves the castings a foundry man owes', () => {
@@ -143,4 +143,16 @@ test('a monthly statement adds up to the closing balance and leaves out undone e
   assert.equal(result.balance, 150.5);
   assert.equal(result.total, 1080);
   assert.deepEqual(result.lines.map(line => [line.rejected, line.qty, line.amount]), [[false, 20, 1200], [true, 2, -120]]);
+});
+
+test('a worker finishes their own pieces first, then ready ones, and never those in another section', () => {
+  const cells = [
+    { place: 'NEW', work: null, qty: 40 }, { place: 'NEW', work: 'DRILLING', qty: 60 }, { place: 'NEW', work: 'MACHINING', qty: 9 },
+    { place: 'MACHINED', work: 'MACHINING', qty: 10 }, { place: 'DRILLED', work: 'DRILLING', qty: 7 }, { place: 'STOCK', work: null, qty: 5 }, { place: 'ASSEMBLY', work: null, qty: 3 },
+  ];
+  const mine = cellsFor('DRILLING', all, cells);
+  assert.deepEqual(mine.map((cell) => [cell.place, cell.work, cell.qty, cell.mine]), [['NEW', 'DRILLING', 60, true], ['MACHINED', 'MACHINING', 10, false], ['NEW', null, 40, false]]);
+  assert.deepEqual(takeFrom(mine, 65).map((cell) => cell.qty), [60, 5]);
+  assert.deepEqual(takeFrom(mine, 110).map((cell) => cell.qty), [60, 10, 40]);
+  assert.deepEqual(cellsFor('PAINTING', { ...all, needsPainting: false }, [{ place: 'NEW', work: null, qty: 4 }]), []);
 });

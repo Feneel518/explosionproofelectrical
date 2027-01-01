@@ -11,6 +11,7 @@ Everything is under **Manufacturing** in the menu. The Overview shows where all 
 | Assembly | What can be made, what is in assembly by product and wattage, short parts |
 | Castings | Photos, weight of each lot, products that share a casting |
 | Shop book | All entries |
+| Workers' phones | A link for each worker, and what each one did today |
 
 ## First setup
 
@@ -32,6 +33,7 @@ Everything is under **Manufacturing** in the menu. The Overview shows where all 
 - **Done by mistake:** press **Undo** on the completed card, or open any card and undo a stage. It works for some of the pieces, and also from Ready to assemble.
 - **Counting** on the Castings page covers pieces lying in stock only. Pieces in a stage are counted from their card on the board.
 - **Many castings:** search finds a casting by its name, code, drawing number or the product it is used in. **Castings → Count many** sets the stock of up to 100 castings in one save.
+- **Workers' phones:** add each worker with their section and send the link. Opening it once signs that phone in at `/work`; there is no password, and nothing else can be opened with it. They see only their section in Hindi and English, type how many are done, and can undo their own entries of the same day. Pieces sent to the section are under **My work** and are used up first. **More items** has the pieces lying ready that nobody is working on. Entries show in the Shop book with the worker's name. **Edit or stop** or **New link** signs the phone out at once. Bad pieces are still entered in the office.
 - **Weight alert:** a lot more than 5% from the usual weight is marked.
 - **Inventory → Stock** lists every casting by place (machining and drilling, painting, in stock, in assembly) from the moment it is received. On Hand and Available below it count only pieces ready for assembly.
 - **Assembly** is by product and wattage. It is on the Assembly page and as the last tab in Sections. **Start** takes the ticked parts that are ready out of stock and shows the pieces as in assembly. It needs one casting for every piece; parts left unticked or still short are listed under the product. Add them from the Board as they get ready; whatever is still missing at the finish is taken from stock. **Finished** adds them to finished products, and can be entered in parts. **Put back** returns the parts, for example to make another wattage. **⋯ → Already assembled** does both steps at once.

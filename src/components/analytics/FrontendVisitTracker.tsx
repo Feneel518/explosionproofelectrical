@@ -6,6 +6,7 @@ import { useEffect, useRef } from "react";
 const SKIP_PREFIXES = [
   "/dashboard",
   "/superadmin",
+  "/work",
   "/auth",
   "/api",
   "/invoices",

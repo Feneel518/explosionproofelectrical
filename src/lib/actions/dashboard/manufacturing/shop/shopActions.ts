@@ -1,15 +1,12 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
-
 import { requirePermission } from "@/lib/check/permissions";
 import { getUntrackedStockIds } from "@/lib/helpers/inventory/stockTracking";
-import { withSerializableRetry } from "@/lib/prisma/withSerializableRetry";
-import { checkAvailable, FINISHES, leaveAssembly, lockShopBook, neededParts, num, piecesAt, postStock, save, startCounting, text, type EntryInfo, type Move, type Tx, type User } from "@/lib/shopfloor/ledger";
+import { leaveAssembly, neededParts, num, piecesAt, runShop, save, startCounting, takeParts, text, undoEntry, type EntryInfo, type Move, type ShopResult as Result, type Tx, type User } from "@/lib/shopfloor/ledger";
 import { getCells, getInAssembly, getLastTerms, getMakerBalances } from "@/lib/shopfloor/queries";
 import { afterJalan, castingAmount, COUNT_MANY_MAX, COUNT_PLACES, doneAt, goingOn, kg, neededSteps, nextPlace, placeFor, placeWith, stepNames, STEPS, stepsAt, type CastingTerms, type MakerKind, type Place, type RateBasis, type Step } from "@/lib/shopfloor/rules";
 
-export type ShopResult = { ok: true; message: string; entryId?: string } | { ok: false; message: string };
+export type ShopResult = Result;
 const MAX = 1_000_000;
 
 function pieces(value: number, label: string, allowZero = false) {
@@ -31,20 +28,7 @@ function percent(value: number, label: string) {
 
 async function run(work: (tx: Tx, user: User) => Promise<{ message: string; entryId?: string }>, permission: "production.write" | "master.write" = "production.write"): Promise<ShopResult> {
   const session = await requirePermission(permission);
-  try {
-    const done = await withSerializableRetry(async (tx) => {
-      await lockShopBook(tx);
-      return work(tx, session.user);
-    });
-    revalidatePath("/dashboard/manufacturing", "layout");
-    revalidatePath("/dashboard/inventory", "layout");
-    return { ok: true, ...done };
-  } catch (error) {
-    console.error("Shop entry failed", error);
-    // Database errors carry a code and internal detail; the messages thrown here do not.
-    const readable = error instanceof Error && !("code" in error) && !error.name.startsWith("Prisma");
-    return { ok: false, message: readable ? error.message : "This could not be saved. Reload the page and try again." };
-  }
+  return runShop(session.user, work);
 }
 
 async function activeMaker(tx: Tx, id: string) {
@@ -294,19 +278,12 @@ export async function countAction(input: EntryInfo & { castingMasterId?: string 
 
 type AssemblyInput = EntryInfo & { variantId: string; qty: number };
 
-/** Takes the counted parts of a product off the shelf. */
-async function takeParts(tx: Tx, input: AssemblyInput, qty: number, toPlace: "ASSEMBLY" | null) {
-  const needed = await neededParts(tx, input.variantId);
-  if (!needed) throw new Error("Make a parts list for this product first.");
-  return needed.map(({ perUnit, ...part }): Move => ({ ...part, fromPlace: "STOCK", toPlace, qty: kg(perUnit * qty) }));
-}
-
 /**
  * Work can start when one casting is there for every piece. `only` lists the parts to take now; without it, every part that is ready goes.
  * The rest are taken when the pieces are finished.
  */
 async function takeReadyParts(tx: Tx, input: AssemblyInput, qty: number, only?: string[]) {
-  const needed = await takeParts(tx, input, qty, "ASSEMBLY");
+  const needed = await takeParts(tx, input.variantId, qty, "ASSEMBLY");
   const chosen = only ? needed.filter((move) => only.includes((move.castingMasterId ?? move.rawMaterialId)!)) : needed;
   if (needed.length && !chosen.length) throw new Error("Tick at least one part to put into assembly.");
   const parts = await Promise.all(chosen.map(async (move) => {
@@ -324,7 +301,7 @@ async function takeReadyParts(tx: Tx, input: AssemblyInput, qty: number, only?: 
 export async function assembleAction(input: AssemblyInput): Promise<ShopResult> {
   return run(async (tx, user) => {
     const qty = pieces(input.qty, "how many were assembled");
-    const entryId = await save(tx, user, "ASSEMBLY", { ...input, qty, note: "Used in assembly" }, await takeParts(tx, input, qty, null));
+    const entryId = await save(tx, user, "ASSEMBLY", { ...input, qty, note: "Used in assembly" }, await takeParts(tx, input.variantId, qty, null));
     return { entryId, message: `${qty} assembled and ready to sell.` };
   });
 }
@@ -383,29 +360,7 @@ export async function putBackAssemblyAction(input: AssemblyInput): Promise<ShopR
 // ---------------------------------------------------------------- Undo
 
 export async function undoEntryAction(entryId: string): Promise<ShopResult> {
-  return run(async (tx, user) => {
-    const entry = await tx.shopEntry.findUnique({ where: { id: entryId }, include: { moves: { orderBy: { sortOrder: "asc" } } } });
-    if (!entry) throw new Error("Entry not found.");
-    if (entry.undoneAt) throw new Error("This entry is already undone.");
-    const moves = entry.moves.map((move) => ({ rawMaterialId: move.rawMaterialId, castingMasterId: move.castingMasterId, fromPlace: move.fromPlace, toPlace: move.toPlace, fromWork: move.fromWork, toWork: move.toWork, qty: Number(move.qty) }));
-    await checkAvailable(tx, moves.map((move) => ({ ...move, fromPlace: move.toPlace, fromWork: move.toWork })), true);
-    if (entry.kind === "ASSEMBLY_START" && entry.variantId && (await tx.shopEntry.count({ where: { kind: "ASSEMBLY_ADD", variantId: entry.variantId, undoneAt: null, createdAt: { gt: entry.createdAt } } }))) {
-      const since = await tx.shopEntry.count({ where: { kind: { in: ["ASSEMBLY_DONE", "ASSEMBLY_BACK"] }, variantId: entry.variantId, undoneAt: null, createdAt: { gt: entry.createdAt } } });
-      throw new Error(since ? "Some of these are already finished or put back. Undo the later entry first." : "Parts were added to these later. Undo that entry first.");
-    }
-    if ((entry.kind === "ASSEMBLY_START" || entry.kind === "ASSEMBLY_ADD") && entry.variantId) {
-      const job = (await getInAssembly(tx, entry.variantId)).get(entry.variantId);
-      const gone = moves.some((move) => (job?.parts.find((part) => part.rawMaterialId === move.rawMaterialId && part.castingMasterId === move.castingMasterId)?.qty ?? 0) < move.qty);
-      if ((job?.qty ?? 0) < (entry.qty ?? 0) || gone) throw new Error("Some of these are already finished or put back. Undo the later entry first.");
-    }
-    if (entry.variantId && entry.qty && FINISHES.includes(entry.kind)) {
-      const balance = await tx.stockBalance.findUnique({ where: { productVariantId: entry.variantId }, select: { qtyOnHand: true } });
-      if (Number(balance?.qtyOnHand ?? 0) < entry.qty) throw new Error("These products are already sold or sent out.");
-    }
-    await tx.shopEntry.update({ where: { id: entry.id }, data: { undoneAt: new Date(), undoneById: user.id } });
-    await postStock(tx, { id: entry.id, kind: entry.kind, label: `Shop ${entry.entryNo}`, variantId: entry.variantId, qty: entry.qty, date: new Date(), actor: user.email ?? null, note: `entry ${entry.entryNo}` }, moves, user, true);
-    return { message: `Entry ${entry.entryNo} undone.` };
-  });
+  return run((tx, user) => undoEntry(tx, user, entryId));
 }
 
 // ---------------------------------------------------------------- Setup

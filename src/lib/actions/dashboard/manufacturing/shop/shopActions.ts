@@ -244,9 +244,15 @@ async function takeParts(tx: Tx, input: AssemblyInput, qty: number, toPlace: "AS
   return needed.map(({ perUnit, ...part }): Move => ({ ...part, fromPlace: "STOCK", toPlace, qty: kg(perUnit * qty) }));
 }
 
-/** Work can start when one casting is there for every piece. The parts still short are taken when the pieces are finished. */
-async function takeReadyParts(tx: Tx, input: AssemblyInput, qty: number) {
-  const parts = await Promise.all((await takeParts(tx, input, qty, "ASSEMBLY")).map(async (move) => {
+/**
+ * Work can start when one casting is there for every piece. `only` lists the parts to take now; without it, every part that is ready goes.
+ * The rest are taken when the pieces are finished.
+ */
+async function takeReadyParts(tx: Tx, input: AssemblyInput, qty: number, only?: string[]) {
+  const needed = await takeParts(tx, input, qty, "ASSEMBLY");
+  const chosen = only ? needed.filter((move) => only.includes((move.castingMasterId ?? move.rawMaterialId)!)) : needed;
+  if (needed.length && !chosen.length) throw new Error("Tick at least one part to put into assembly.");
+  const parts = await Promise.all(chosen.map(async (move) => {
     const balance = await tx.stockBalance.findFirst({ where: move.castingMasterId ? { castingMasterId: move.castingMasterId } : { rawMaterialId: move.rawMaterialId }, select: { qtyOnHand: true } });
     return { move, inStock: Math.max(0, Number(balance?.qtyOnHand ?? 0)) };
   }));
@@ -267,10 +273,10 @@ export async function assembleAction(input: AssemblyInput): Promise<ShopResult> 
 }
 
 /** Assembly can take days: the parts that are ready leave the shelf now, the product is ready when it is finished. */
-export async function startAssemblyAction(input: AssemblyInput): Promise<ShopResult> {
+export async function startAssemblyAction({ partIds, ...input }: AssemblyInput & { partIds?: string[] }): Promise<ShopResult> {
   return run(async (tx, user) => {
     const qty = pieces(input.qty, "how many are being assembled");
-    const entryId = await save(tx, user, "ASSEMBLY_START", { ...input, qty, note: "Taken for assembly" }, await takeReadyParts(tx, input, qty));
+    const entryId = await save(tx, user, "ASSEMBLY_START", { ...input, qty, note: "Taken for assembly" }, await takeReadyParts(tx, input, qty, Array.isArray(partIds) ? partIds : undefined));
     return { entryId, message: `${qty} now in assembly.` };
   });
 }

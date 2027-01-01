@@ -99,31 +99,37 @@ function AssemblyBoard({ products, workers, today, canWrite }: { products: Build
   );
 }
 
-/** What is in stock against what is needed. Only a shortage is coloured. */
-function PartList({ parts, pieces }: { parts: BuildPart[]; pieces: number }) {
+/** What is in stock against what is needed. Only a shortage is coloured. With `pick`, each counted part can be left in stock for now. */
+function PartList({ parts, pieces, pick }: { parts: BuildPart[]; pieces: number; pick?: { left: string[]; toggle: (id: string) => void } }) {
   return (
     <table className="w-full text-sm">
       <thead className="text-left text-xs text-muted-foreground"><tr><th className="pb-2 font-normal">Part</th><th className="pb-2 text-right font-normal">Needed for {fmt(pieces)}</th><th className="pb-2 pl-4 text-right font-normal">In stock</th></tr></thead>
       <tbody>{parts.map((part) => {
         const need = part.perUnit * pieces;
-        const short = part.counted ? Math.max(0, need - part.inStock) : 0;
-        return <tr key={part.key} className="border-t"><td className="py-2.5 break-words">{part.name}{short > 0 && <span className="text-[#ffd09b] block text-xs">{fmt(short)} short{part.coming > 0 && `, ${fmt(part.coming)} still in sections`}</span>}</td><td className="py-2.5 text-right align-top tabular-nums">{fmt(need)}</td><td className={`py-2.5 pl-4 text-right align-top tabular-nums ${short ? "text-[#ffd09b]" : ""}`}>{part.counted ? fmt(part.inStock) : "Not counted"}</td></tr>;
+        const left = Boolean(pick?.left.includes(part.id));
+        const short = part.counted && !left ? Math.max(0, need - part.inStock) : 0;
+        const name = <>{part.name}{left && <span className="block text-xs text-muted-foreground">Stays in stock for now</span>}{short > 0 && <span className="text-[#ffd09b] block text-xs">{fmt(short)} short{part.coming > 0 && `, ${fmt(part.coming)} still in sections`}</span>}</>;
+        return <tr key={part.key} className="border-t"><td className="py-2.5 break-words">{pick && part.counted ? <label className="flex cursor-pointer items-start gap-3"><input type="checkbox" className="size-5 shrink-0" checked={!left} onChange={() => pick.toggle(part.id)} /><span className="min-w-0">{name}</span></label> : name}</td><td className="py-2.5 text-right align-top tabular-nums">{fmt(need)}</td><td className={`py-2.5 pl-4 text-right align-top tabular-nums ${short ? "text-[#ffd09b]" : ""}`}>{part.counted ? fmt(part.inStock) : "Not counted"}</td></tr>;
       })}</tbody>
     </table>
   );
 }
 
-function AssembleForm({ product, done, possible, workers, today, close }: { product: Buildable; done?: boolean; possible: number | null; workers: string[]; today: string; close: () => void }) {
+function AssembleForm({ product, done, possible: most, workers, today, close }: { product: Buildable; done?: boolean; possible: number | null; workers: string[]; today: string; close: () => void }) {
   const { pending, run } = useShopAction();
   const [qty, setQty] = React.useState("");
   const [extra, setExtra] = React.useState(() => emptyExtra(today));
+  const [left, setLeft] = React.useState<string[]>([]);
   const count = Number(qty || 0);
+  const taken = product.parts.filter((part) => part.counted && !left.includes(part.id));
+  const possible = done || most == null ? most : canStart(taken);
   const whole = canMake(product.parts);
-  const waits = !done && count > 0 && whole != null && count > whole && (possible == null || count <= possible);
+  const waits = !done && count > 0 && (left.length > 0 || (whole != null && count > whole)) && (possible == null || count <= possible);
+  const toggle = (id: string) => setLeft((now) => (now.includes(id) ? now.filter((row) => row !== id) : [...now, id]));
   return (
-    <form className="space-y-5" onSubmit={(event) => { event.preventDefault(); run(() => (done ? assembleAction : startAssemblyAction)({ ...extra, variantId: product.variantId, qty: count }), close); }}>
+    <form className="space-y-5" onSubmit={(event) => { event.preventDefault(); const input = { ...extra, variantId: product.variantId, qty: count }; run(() => (done ? assembleAction(input) : startAssemblyAction({ ...input, partIds: taken.map((part) => part.id) })), close); }}>
       <BigNumber label={done ? "How many did you assemble?" : "How many are you assembling?"} value={qty} max={possible ?? undefined} onChange={setQty} />
-      <div className="space-y-2"><h3 className="text-sm font-medium">{done ? "Parts used" : "Parts taken from stock"}</h3><PartList parts={product.parts} pieces={Math.max(1, count)} />{waits && <p className="text-sm text-muted-foreground">You can start now. The short parts are taken from stock when you press Finished.</p>}</div>
+      <div className="space-y-2"><h3 className="text-sm font-medium">{done ? "Parts used" : "Tick the parts going into assembly now"}</h3><PartList parts={product.parts} pieces={Math.max(1, count)} pick={done ? undefined : { left, toggle }} />{waits && <p className="text-sm text-muted-foreground">You can start now. The other parts are taken from stock when you press Finished.</p>}</div>
       <MoreDetails value={extra} onChange={setExtra} today={today} workers={workers} />
       <SaveButton pending={pending} disabled={count < 1 || (possible != null && count > possible)}>{done ? `Save ${count || ""} assembled` : `Start ${count || ""}`}</SaveButton>
     </form>

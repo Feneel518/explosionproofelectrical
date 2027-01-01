@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { load } = require('./test-loader.cjs');
-const { afterJalan, billCheck, canFinish, canMake, canStart, castingAmount, nextPlace, partsFor, partsLeaving, placeFor, stepsAt, weightChange } = load('src/lib/shopfloor/rules');
+const { afterJalan, billCheck, canFinish, canMake, canStart, castingAmount, moveCells, nextPlace, partsFor, partsLeaving, placeFor, stepsAt, weightChange } = load('src/lib/shopfloor/rules');
 const all = { needsMachining: true, needsDrilling: true, needsPainting: true };
 
 test('jalan leaves the castings a foundry man owes', () => {
@@ -10,15 +10,35 @@ test('jalan leaves the castings a foundry man owes', () => {
   assert.deepEqual(afterJalan(33.333, 3), { burnt: 1, usable: 32.333 });
 });
 
-test('machining and drilling work in either order, and both come before paint', () => {
-  assert.deepEqual(stepsAt('NEW'), ['MACHINING', 'DRILLING']);
-  assert.equal(nextPlace('NEW', 'MACHINING', all), 'MACHINED');
+test('machining, drilling and painting work in any order', () => {
+  assert.deepEqual(stepsAt('NEW', all), ['MACHINING', 'DRILLING', 'PAINTING']);
+  const orders = [['MACHINING', 'DRILLING', 'PAINTING'], ['MACHINING', 'PAINTING', 'DRILLING'], ['DRILLING', 'MACHINING', 'PAINTING'], ['DRILLING', 'PAINTING', 'MACHINING'], ['PAINTING', 'MACHINING', 'DRILLING'], ['PAINTING', 'DRILLING', 'MACHINING']];
+  for (const order of orders) {
+    let place = 'NEW';
+    for (const [index, step] of order.entries()) {
+      place = nextPlace(place, step, all);
+      assert.equal(place === 'STOCK', index === 2, order.join());
+      if (index < 2) assert.deepEqual(stepsAt(place, all), order.slice(index + 1).sort((a, b) => ['MACHINING', 'DRILLING', 'PAINTING'].indexOf(a) - ['MACHINING', 'DRILLING', 'PAINTING'].indexOf(b)));
+    }
+  }
+  assert.equal(nextPlace('NEW', 'PAINTING', all), 'PAINTED');
   assert.equal(nextPlace('MACHINED', 'DRILLING', all), 'PAINT');
-  assert.equal(nextPlace('NEW', 'DRILLING', all), 'DRILLED');
-  assert.equal(nextPlace('DRILLED', 'MACHINING', all), 'PAINT');
-  assert.equal(nextPlace('PAINT', 'PAINTING', all), 'STOCK');
   assert.throws(() => nextPlace('MACHINED', 'MACHINING', all), /cannot be done/);
-  assert.throws(() => nextPlace('NEW', 'PAINTING', all), /cannot be done/);
+  assert.throws(() => nextPlace('PAINTED', 'PAINTING', all), /cannot be done/);
+  assert.deepEqual(stepsAt('STOCK', all), []);
+});
+
+test('pieces never get stuck when a step is switched off later', () => {
+  const noPaint = { ...all, needsPainting: false };
+  assert.deepEqual(stepsAt('NEW', noPaint), ['MACHINING', 'DRILLING']);
+  assert.equal(nextPlace('PAINT', 'PAINTING', noPaint), 'STOCK');
+});
+
+test('part of a group can move while the rest stays', () => {
+  const cells = [{ place: 'NEW', work: null, qty: 41 }];
+  const started = moveCells(cells, cells[0], { place: 'NEW', work: 'DRILLING' }, 10);
+  assert.deepEqual(started, [{ place: 'NEW', work: null, qty: 31 }, { place: 'NEW', work: 'DRILLING', qty: 10 }]);
+  assert.deepEqual(moveCells(started, started[1], { place: 'NEW', work: null }, 10), cells);
 });
 
 test('castings skip work they do not need', () => {

@@ -1,17 +1,21 @@
 /** Shop floor rules with no database access, so screens and actions agree and can be tested. */
 
-export type Place = "NEW" | "MACHINED" | "DRILLED" | "PAINT" | "STOCK" | "ASSEMBLY";
+export type Place = "NEW" | "MACHINED" | "DRILLED" | "PAINT" | "STOCK" | "ASSEMBLY" | "PAINTED" | "MACHINED_PAINTED" | "DRILLED_PAINTED";
 export type Step = "MACHINING" | "DRILLING" | "PAINTING";
 export type Needs = { needsMachining: boolean; needsDrilling: boolean; needsPainting: boolean };
 export type MakerKind = "FOUNDRY" | "DIE_HOLDER" | "VENDOR";
 export type RateBasis = "KG" | "PIECE";
 
-export const FLOOR_PLACES: Place[] = ["NEW", "MACHINED", "DRILLED", "PAINT"];
+export const STEPS: Step[] = ["MACHINING", "DRILLING", "PAINTING"];
+/** Machining, drilling or both are still to do. */
+export const WORK_PLACES: Place[] = ["NEW", "MACHINED", "DRILLED", "PAINTED", "MACHINED_PAINTED", "DRILLED_PAINTED"];
+export const FLOOR_PLACES: Place[] = [...WORK_PLACES, "PAINT"];
 /** Places where pieces can be counted or rejected. Pieces in assembly belong to a product, so they are started, finished or put back instead. */
 export const COUNT_PLACES: Place[] = [...FLOOR_PLACES, "STOCK"];
 export const STEP_LABEL: Record<Step, string> = { MACHINING: "Machining", DRILLING: "Drilling", PAINTING: "Painting" };
 export const PLACE_LABEL: Record<Place, string> = {
-  NEW: "New castings", MACHINED: "Machined, not drilled", DRILLED: "Drilled, not machined", PAINT: "Ready to paint", STOCK: "In stock", ASSEMBLY: "In assembly",
+  NEW: "New castings", MACHINED: "Machined, not drilled", DRILLED: "Drilled, not machined", PAINT: "Ready to paint", STOCK: "Ready to assemble", ASSEMBLY: "In assembly",
+  PAINTED: "Painted, not machined or drilled", MACHINED_PAINTED: "Machined and painted, not drilled", DRILLED_PAINTED: "Drilled and painted, not machined",
 };
 export const MAKER_LABEL: Record<MakerKind, string> = { FOUNDRY: "Foundry", DIE_HOLDER: "Die holder", VENDOR: "Outside vendor" };
 
@@ -29,32 +33,65 @@ export function afterJalan(weightKg: number, jalanPercent: number) {
   return { burnt, usable: kg(weightKg - burnt) };
 }
 
-/** The first place a casting has work waiting, given what is already done. */
-export function placeFor(needs: Needs, done: { machined: boolean; drilled: boolean }): Place {
-  const machine = needs.needsMachining && !done.machined;
-  const drill = needs.needsDrilling && !done.drilled;
-  if (machine && drill) return "NEW";
-  // One of the two left: the place says which one is already done.
-  if (drill) return "MACHINED";
-  if (machine) return "DRILLED";
-  return needs.needsPainting ? "PAINT" : "STOCK";
-}
+type Done = { machined: boolean; drilled: boolean; painted?: boolean };
 
-export function stepsAt(place: Place): Step[] {
+/** What is already done to the pieces at a place. */
+export function doneAt(place: Place): Step[] {
   switch (place) {
-    case "NEW": return ["MACHINING", "DRILLING"];
-    case "MACHINED": return ["DRILLING"];
-    case "DRILLED": return ["MACHINING"];
-    case "PAINT": return ["PAINTING"];
+    case "MACHINED": return ["MACHINING"];
+    case "DRILLED": return ["DRILLING"];
+    case "PAINT": return ["MACHINING", "DRILLING"];
+    case "PAINTED": return ["PAINTING"];
+    case "MACHINED_PAINTED": return ["MACHINING", "PAINTING"];
+    case "DRILLED_PAINTED": return ["DRILLING", "PAINTING"];
+    case "STOCK": case "ASSEMBLY": return STEPS;
     default: return [];
   }
 }
 
-/** Where pieces go once a step is done. Machining and drilling can happen in either order. */
+export const neededSteps = (needs: Needs): Step[] => STEPS.filter((step) => ({ MACHINING: needs.needsMachining, DRILLING: needs.needsDrilling, PAINTING: needs.needsPainting })[step]);
+
+/** The place that says exactly what is done. Work a casting does not need counts as done; once nothing is left it is ready. */
+export function placeFor(needs: Needs, done: Done): Place {
+  const machine = needs.needsMachining && !done.machined;
+  const drill = needs.needsDrilling && !done.drilled;
+  if (!machine && !drill) return needs.needsPainting && !done.painted ? "PAINT" : "STOCK";
+  if (machine && drill) return done.painted ? "PAINTED" : "NEW";
+  // One of the two left: the place says which one is already done.
+  if (drill) return done.painted ? "MACHINED_PAINTED" : "MACHINED";
+  return done.painted ? "DRILLED_PAINTED" : "DRILLED";
+}
+
+/** Work still to do at a place, in any order. */
+export function stepsAt(place: Place, needs: Needs): Step[] {
+  const left = STEPS.filter((step) => !doneAt(place).includes(step));
+  const needed = left.filter((step) => neededSteps(needs).includes(step));
+  // Work switched off after the pieces got here: what is left can still be entered, so they never get stuck.
+  return needed.length ? needed : left;
+}
+
+/** Where pieces go once a step is done. Steps can happen in any order. */
 export function nextPlace(place: Place, step: Step, needs: Needs): Place {
-  if (!stepsAt(place).includes(step)) throw new Error(`${STEP_LABEL[step]} cannot be done on these pieces.`);
-  if (step === "PAINTING") return "STOCK";
-  return placeFor(needs, { machined: step === "MACHINING" || place === "MACHINED", drilled: step === "DRILLING" || place === "DRILLED" });
+  if (!stepsAt(place, needs).includes(step)) throw new Error(`${STEP_LABEL[step]} cannot be done on these pieces.`);
+  const done = [...doneAt(place), step];
+  return placeFor(needs, { machined: done.includes("MACHINING"), drilled: done.includes("DRILLING"), painted: done.includes("PAINTING") });
+}
+
+/** Pieces of one casting lying together: same work done, and the same work going on, if any. */
+export type Cell = { place: Place; work: Step | null; qty: number };
+export const cellKey = (castingId: string, cell: { place: Place; work: Step | null }) => `${castingId}:${cell.place}:${cell.work ?? ""}`;
+export const cellLabel = ({ place, work }: { place: Place; work: Step | null }) => (work ? `In ${STEP_LABEL[work].toLowerCase()}` : PLACE_LABEL[place]);
+
+/** The same pieces after some move from one group to another. An empty target takes them off the floor. */
+export function moveCells(cells: Cell[], from: Omit<Cell, "qty">, to: Omit<Cell, "qty"> | null, qty: number): Cell[] {
+  const same = (a: Omit<Cell, "qty">, b: Omit<Cell, "qty">) => a.place === b.place && a.work === b.work;
+  const next = cells.map((cell) => (same(cell, from) ? { ...cell, qty: cell.qty - qty } : cell));
+  if (to) {
+    const found = next.findIndex((cell) => same(cell, to));
+    if (found >= 0) next[found] = { ...next[found], qty: next[found].qty + qty };
+    else next.push({ ...to, qty });
+  }
+  return next.filter((cell) => cell.qty !== 0);
 }
 
 export function weightChange(actualPerPiece: number, usualPerPiece: number | null | undefined) {

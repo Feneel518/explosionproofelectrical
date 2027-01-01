@@ -48,7 +48,7 @@ function InAssembly({ jobs, workers, today, canWrite }: { jobs: AssemblyJob[]; w
   );
 }
 
-function LeaveForm({ job, back, workers, today, close }: { job: AssemblyJob; back?: boolean; workers: string[]; today: string; close: () => void }) {
+export function LeaveForm({ job, back, workers, today, close }: { job: AssemblyJob; back?: boolean; workers: string[]; today: string; close: () => void }) {
   const { pending, run } = useShopAction();
   const [qty, setQty] = React.useState("");
   const [extra, setExtra] = React.useState(() => emptyExtra(today));
@@ -115,9 +115,9 @@ function PartList({ parts, pieces, pick }: { parts: BuildPart[]; pieces: number;
   );
 }
 
-function AssembleForm({ product, done, possible: most, workers, today, close }: { product: Buildable; done?: boolean; possible: number | null; workers: string[]; today: string; close: () => void }) {
+export function AssembleForm({ product, done, initialQty, possible: most, workers, today, close }: { product: Buildable; done?: boolean; initialQty?: number; possible: number | null; workers: string[]; today: string; close: () => void }) {
   const { pending, run } = useShopAction();
-  const [qty, setQty] = React.useState("");
+  const [qty, setQty] = React.useState(initialQty ? String(initialQty) : "");
   const [extra, setExtra] = React.useState(() => emptyExtra(today));
   const [left, setLeft] = React.useState<string[]>([]);
   const count = Number(qty || 0);
@@ -129,7 +129,7 @@ function AssembleForm({ product, done, possible: most, workers, today, close }: 
   return (
     <form className="space-y-5" onSubmit={(event) => { event.preventDefault(); const input = { ...extra, variantId: product.variantId, qty: count }; run(() => (done ? assembleAction(input) : startAssemblyAction({ ...input, partIds: taken.map((part) => part.id) })), close); }}>
       <BigNumber label={done ? "How many did you assemble?" : "How many are you assembling?"} value={qty} max={possible ?? undefined} onChange={setQty} />
-      <div className="space-y-2"><h3 className="text-sm font-medium">{done ? "Parts used" : "Tick the parts going into assembly now"}</h3><PartList parts={product.parts} pieces={Math.max(1, count)} pick={done ? undefined : { left, toggle }} />{waits && <p className="text-sm text-muted-foreground">You can start now. The other parts are taken from stock when you press Finished.</p>}</div>
+      <div className="space-y-2"><h3 className="text-sm font-medium">{done ? "Parts used" : "Tick the parts going into assembly now"}</h3><PartList parts={product.parts} pieces={Math.max(1, count)} pick={done ? undefined : { left, toggle }} />{waits && <p className="text-sm text-muted-foreground">You can start now. Add the other parts when they are ready, or they are taken from stock when you press Finished.</p>}</div>
       <MoreDetails value={extra} onChange={setExtra} today={today} workers={workers} />
       <SaveButton pending={pending} disabled={count < 1 || (possible != null && count > possible)}>{done ? `Save ${count || ""} assembled` : `Start ${count || ""}`}</SaveButton>
     </form>

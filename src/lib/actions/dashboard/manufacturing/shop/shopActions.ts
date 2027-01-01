@@ -5,9 +5,9 @@ import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/lib/check/permissions";
 import { getUntrackedStockIds } from "@/lib/helpers/inventory/stockTracking";
 import { withSerializableRetry } from "@/lib/prisma/withSerializableRetry";
-import { checkAvailable, FINISHES, leaveAssembly, lockShopBook, neededParts, num, postStock, save, startCounting, text, type EntryInfo, type Move, type Tx, type User } from "@/lib/shopfloor/ledger";
-import { emptyFloor, getFloor, getInAssembly, getLastTerms, getMakerBalances } from "@/lib/shopfloor/queries";
-import { afterJalan, castingAmount, COUNT_PLACES, kg, nextPlace, PLACE_LABEL, placeFor, type CastingTerms, type MakerKind, type Place, type RateBasis, type Step } from "@/lib/shopfloor/rules";
+import { checkAvailable, FINISHES, leaveAssembly, lockShopBook, neededParts, num, piecesAt, postStock, save, startCounting, text, type EntryInfo, type Move, type Tx, type User } from "@/lib/shopfloor/ledger";
+import { getInAssembly, getLastTerms, getMakerBalances } from "@/lib/shopfloor/queries";
+import { afterJalan, castingAmount, COUNT_PLACES, kg, nextPlace, placeFor, STEP_LABEL, stepsAt, type CastingTerms, type MakerKind, type Place, type RateBasis, type Step } from "@/lib/shopfloor/rules";
 
 export type ShopResult = { ok: true; message: string; entryId?: string } | { ok: false; message: string };
 const MAX = 1_000_000;
@@ -149,7 +149,7 @@ export async function receiveCastingsAction(input: EntryInfo & { makerId: string
 
 type RejectTo = { to: "MAKER"; makerId: string } | { to: "SCRAP"; rawMaterialId: string | null };
 
-async function saveReject(tx: Tx, user: User, info: EntryInfo, input: { castingMasterId: string; place: Place; qty: number; weightKg: number; reason?: string | null } & RejectTo) {
+async function saveReject(tx: Tx, user: User, info: EntryInfo, input: { castingMasterId: string; place: Place; work?: Step | null; qty: number; weightKg: number; reason?: string | null } & RejectTo) {
   const casting = await activeCasting(tx, input.castingMasterId);
   if (!COUNT_PLACES.includes(input.place)) throw new Error("Choose where the bad pieces are.");
   const qty = pieces(input.qty, "the bad pieces");
@@ -161,37 +161,55 @@ async function saveReject(tx: Tx, user: User, info: EntryInfo, input: { castingM
     const weightKg = weight(input.weightKg, "the weight of the bad pieces", terms.ownMaterial && terms.rateBasis === "PIECE");
     const { total } = castingAmount(qty, weightKg, terms);
     return save(tx, user, "REJECT", { ...info, makerId: maker.id, note: `${casting.castingItemName} sent back to ${maker.name}` }, [
-      { castingMasterId: casting.id, fromPlace: input.place, qty, weightKg: weightKg || null, accountKg: terms.ownMaterial ? 0 : weightKg, ...terms, amount: total ? -total : 0, reason },
+      { castingMasterId: casting.id, fromPlace: input.place, fromWork: input.work ?? null, qty, weightKg: weightKg || null, accountKg: terms.ownMaterial ? 0 : weightKg, ...terms, amount: total ? -total : 0, reason },
     ]);
   }
   const scrap = input.rawMaterialId ? await metal(tx, input.rawMaterialId) : null;
   const weightKg = weight(input.weightKg, "the weight of the bad pieces", !scrap);
   return save(tx, user, "REJECT", { ...info, note: `${casting.castingItemName} rejected in the shop` }, [
-    { castingMasterId: casting.id, fromPlace: input.place, qty, weightKg: weightKg || null, reason },
+    { castingMasterId: casting.id, fromPlace: input.place, fromWork: input.work ?? null, qty, weightKg: weightKg || null, reason },
     ...(scrap ? [{ rawMaterialId: scrap.id, toPlace: "STOCK" as const, qty: weightKg, weightKg }] : []),
   ]);
 }
 
+/** Sends pieces to machining, drilling or painting, moves them between these, or takes them back. Nothing is marked done. */
+export async function startWorkAction(input: EntryInfo & { castingMasterId: string; place: Place; work?: Step | null; to: Step | null; qty: number }): Promise<ShopResult> {
+  return run(async (tx, user) => {
+    const casting = await activeCasting(tx, input.castingMasterId);
+    const qty = pieces(input.qty, "how many pieces");
+    const work = input.work ?? null;
+    if (input.to === work) throw new Error("These pieces are already there.");
+    if (input.to && !stepsAt(input.place, casting).includes(input.to)) throw new Error(`${casting.castingItemName} does not need ${STEP_LABEL[input.to].toLowerCase()} now.`);
+    const entryId = await save(tx, user, "WORK_START", { ...input, note: `${casting.castingItemName} moved` }, [{ castingMasterId: casting.id, fromPlace: input.place, fromWork: work, toPlace: input.place, toWork: input.to, qty }]);
+    return { entryId, message: input.to ? `${qty} ${casting.castingItemName}: ${STEP_LABEL[input.to].toLowerCase()} started.` : `${qty} ${casting.castingItemName} taken back. ${STEP_LABEL[work!]} is still pending.` };
+  });
+}
+
+/** Marks a step done. `work` is set when it was started on the board, and `next` starts the following step straight away. */
 export async function doWorkAction(input: EntryInfo & {
-  castingMasterId: string; place: Place; step: Step; goodQty: number;
+  castingMasterId: string; place: Place; step: Step; work?: Step | null; next?: Step | null; goodQty: number;
   bad?: ({ qty: number; weightKg: number; reason?: string | null } & RejectTo) | null;
 }): Promise<ShopResult> {
   return run(async (tx, user) => {
     const casting = await activeCasting(tx, input.castingMasterId);
     const goodQty = pieces(input.goodQty, "the pieces done", true);
     if (!goodQty && !input.bad) throw new Error("Enter how many pieces are done.");
+    const fromWork = input.work ?? null;
+    if (fromWork && fromWork !== input.step) throw new Error(`These pieces are in ${STEP_LABEL[fromWork].toLowerCase()}.`);
     const toPlace = nextPlace(input.place, input.step, casting);
+    const toWork = input.next ?? null;
+    if (toWork && !stepsAt(toPlace, casting).includes(toWork)) throw new Error(`${casting.castingItemName} does not need ${STEP_LABEL[toWork].toLowerCase()} now.`);
     let entryId: string | undefined;
-    if (goodQty) entryId = await save(tx, user, "WORK", { ...input, note: `${casting.castingItemName} work done` }, [{ castingMasterId: casting.id, fromPlace: input.place, toPlace, qty: goodQty, reason: input.step }]);
+    if (goodQty) entryId = await save(tx, user, "WORK", { ...input, note: `${casting.castingItemName} work done` }, [{ castingMasterId: casting.id, fromPlace: input.place, fromWork, toPlace, toWork, qty: goodQty, reason: input.step }]);
     if (input.bad) {
-      const rejectId = await saveReject(tx, user, input, { castingMasterId: casting.id, place: input.place, ...input.bad });
+      const rejectId = await saveReject(tx, user, input, { castingMasterId: casting.id, place: input.place, work: fromWork, ...input.bad });
       entryId ??= rejectId;
     }
-    return { entryId, message: goodQty ? `${goodQty} ${casting.castingItemName}: ${toPlace === "STOCK" ? "now in stock" : `moved to “${PLACE_LABEL[toPlace]}”`}.` : "Bad pieces saved." };
+    return { entryId, message: goodQty ? `${goodQty} ${casting.castingItemName}: ${STEP_LABEL[input.step].toLowerCase()} done${toPlace === "STOCK" ? ", ready to assemble" : toWork ? `, ${STEP_LABEL[toWork].toLowerCase()} started` : ""}.` : "Bad pieces saved." };
   });
 }
 
-export async function rejectCastingAction(input: EntryInfo & { castingMasterId: string; place: Place; qty: number; weightKg: number; reason?: string | null } & RejectTo): Promise<ShopResult> {
+export async function rejectCastingAction(input: EntryInfo & { castingMasterId: string; place: Place; work?: Step | null; qty: number; weightKg: number; reason?: string | null } & RejectTo): Promise<ShopResult> {
   return run(async (tx, user) => ({ entryId: await saveReject(tx, user, input, input), message: "Bad pieces saved." }));
 }
 
@@ -208,14 +226,14 @@ export async function rejectPartAction(input: EntryInfo & { rawMaterialId: strin
 }
 
 /** Sets a place to what was physically counted. */
-export async function countAction(input: EntryInfo & { castingMasterId?: string | null; rawMaterialId?: string | null; place: Place; counted: number }): Promise<ShopResult> {
+export async function countAction(input: EntryInfo & { castingMasterId?: string | null; rawMaterialId?: string | null; place: Place; work?: Step | null; counted: number }): Promise<ShopResult> {
   return run(async (tx, user) => {
     if (!COUNT_PLACES.includes(input.place)) throw new Error("Choose where you counted.");
     let have: number, item: Pick<Move, "castingMasterId" | "rawMaterialId">, name: string;
     if (input.castingMasterId) {
       const casting = await activeCasting(tx, input.castingMasterId);
       pieces(input.counted, "the count", true);
-      have = ((await getFloor(tx, casting.id)).get(casting.id) ?? emptyFloor())[input.place];
+      have = await piecesAt(tx, casting.id, input.place, input.work ?? null);
       [item, name] = [{ castingMasterId: casting.id }, casting.castingItemName];
     } else {
       const row = await metal(tx, input.rawMaterialId ?? "");
@@ -228,7 +246,7 @@ export async function countAction(input: EntryInfo & { castingMasterId?: string 
     }
     const change = kg(input.counted - have);
     if (!change) return { message: `${name} already matches your count.` };
-    const entryId = await save(tx, user, "COUNT", { ...input, note: `${name} counted` }, [{ ...item, qty: Math.abs(change), ...(change > 0 ? { toPlace: input.place } : { fromPlace: input.place }) }]);
+    const entryId = await save(tx, user, "COUNT", { ...input, note: `${name} counted` }, [{ ...item, qty: Math.abs(change), ...(change > 0 ? { toPlace: input.place, toWork: input.work ?? null } : { fromPlace: input.place, fromWork: input.work ?? null }) }]);
     return { entryId, message: `${name} set to ${num(input.counted)}.` };
   });
 }
@@ -281,6 +299,33 @@ export async function startAssemblyAction({ partIds, ...input }: AssemblyInput &
   });
 }
 
+/** Parts that got ready later join the pieces already in assembly. Never more than those pieces still need. */
+export async function addToAssemblyAction(input: EntryInfo & { variantId: string; parts: { id: string; qty: number }[] }): Promise<ShopResult> {
+  return run(async (tx, user) => {
+    const job = (await getInAssembly(tx, input.variantId)).get(input.variantId);
+    if (!job) throw new Error("This product is not in assembly any more.");
+    const needed = (await neededParts(tx, input.variantId)) ?? [];
+    const wanted = new Map<string, number>();
+    for (const { id, qty } of input.parts ?? []) {
+      if (!Number.isFinite(qty) || qty < 0 || qty > MAX) throw new Error("Enter how many to add.");
+      if (kg(qty) > 0) wanted.set(id, kg((wanted.get(id) ?? 0) + qty));
+    }
+    if (!wanted.size) throw new Error("Enter how many to add.");
+    const moves: Move[] = [];
+    for (const [id, qty] of wanted) {
+      const part = needed.find((row) => (row.castingMasterId ?? row.rawMaterialId) === id);
+      if (!part) throw new Error("This part is not on the product's parts list.");
+      if (part.castingMasterId) pieces(qty, "the pieces to add");
+      const held = job.parts.find((row) => (row.castingMasterId ?? row.rawMaterialId) === id)?.qty ?? 0;
+      const missing = kg(part.perUnit * job.qty - held);
+      if (qty > missing) throw new Error(missing > 0 ? `Only ${num(missing)} more needed for the ${job.qty} in assembly.` : "This part is already there for every piece.");
+      moves.push({ rawMaterialId: part.rawMaterialId, castingMasterId: part.castingMasterId, fromPlace: "STOCK", toPlace: "ASSEMBLY", qty });
+    }
+    const entryId = await save(tx, user, "ASSEMBLY_ADD", { ...input, qty: null, note: "Added to assembly" }, moves);
+    return { entryId, message: `${num(moves.reduce((sum, move) => sum + move.qty, 0))} added to assembly.` };
+  });
+}
+
 export async function finishAssemblyAction(input: AssemblyInput): Promise<ShopResult> {
   return run(async (tx, user) => {
     const qty = pieces(input.qty, "how many are finished");
@@ -303,9 +348,13 @@ export async function undoEntryAction(entryId: string): Promise<ShopResult> {
     const entry = await tx.shopEntry.findUnique({ where: { id: entryId }, include: { moves: { orderBy: { sortOrder: "asc" } } } });
     if (!entry) throw new Error("Entry not found.");
     if (entry.undoneAt) throw new Error("This entry is already undone.");
-    const moves = entry.moves.map((move) => ({ rawMaterialId: move.rawMaterialId, castingMasterId: move.castingMasterId, fromPlace: move.fromPlace, toPlace: move.toPlace, qty: Number(move.qty) }));
-    await checkAvailable(tx, moves.map((move) => ({ ...move, fromPlace: move.toPlace })), true);
-    if (entry.kind === "ASSEMBLY_START" && entry.variantId) {
+    const moves = entry.moves.map((move) => ({ rawMaterialId: move.rawMaterialId, castingMasterId: move.castingMasterId, fromPlace: move.fromPlace, toPlace: move.toPlace, fromWork: move.fromWork, toWork: move.toWork, qty: Number(move.qty) }));
+    await checkAvailable(tx, moves.map((move) => ({ ...move, fromPlace: move.toPlace, fromWork: move.toWork })), true);
+    if (entry.kind === "ASSEMBLY_START" && entry.variantId && (await tx.shopEntry.count({ where: { kind: "ASSEMBLY_ADD", variantId: entry.variantId, undoneAt: null, createdAt: { gt: entry.createdAt } } }))) {
+      const since = await tx.shopEntry.count({ where: { kind: { in: ["ASSEMBLY_DONE", "ASSEMBLY_BACK"] }, variantId: entry.variantId, undoneAt: null, createdAt: { gt: entry.createdAt } } });
+      throw new Error(since ? "Some of these are already finished or put back. Undo the later entry first." : "Parts were added to these later. Undo that entry first.");
+    }
+    if ((entry.kind === "ASSEMBLY_START" || entry.kind === "ASSEMBLY_ADD") && entry.variantId) {
       const job = (await getInAssembly(tx, entry.variantId)).get(entry.variantId);
       const gone = moves.some((move) => (job?.parts.find((part) => part.rawMaterialId === move.rawMaterialId && part.castingMasterId === move.castingMasterId)?.qty ?? 0) < move.qty);
       if ((job?.qty ?? 0) < (entry.qty ?? 0) || gone) throw new Error("Some of these are already finished or put back. Undo the later entry first.");

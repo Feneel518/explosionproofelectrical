@@ -3028,6 +3028,8 @@ enum ShopEntryKind {
   ASSEMBLY_START
   ASSEMBLY_DONE
   ASSEMBLY_BACK
+  WORK_START
+  ASSEMBLY_ADD
 }
 
 /// Where a casting is lying on the shop floor. STOCK pieces are also held in stock_balances.
@@ -3038,6 +3040,16 @@ enum ShopPlace {
   PAINT
   STOCK
   ASSEMBLY
+  PAINTED
+  MACHINED_PAINTED
+  DRILLED_PAINTED
+}
+
+/// Work going on. A piece keeps its place, which says what is already done, until this is finished.
+enum ShopStep {
+  MACHINING
+  DRILLING
+  PAINTING
 }
 
 /// One saved action in the shop book. Entries are undone, never edited or deleted.
@@ -3087,6 +3099,8 @@ model ShopMove {
   // Pieces moving between places. An empty side is outside the shop: a maker, the scrap, or a finished product.
   fromPlace ShopPlace?
   toPlace   ShopPlace?
+  fromWork  ShopStep?
+  toWork    ShopStep?
   qty       Decimal    @default(0) @db.Decimal(14, 3)
   weightKg  Decimal?   @db.Decimal(14, 3)
 

@@ -100,6 +100,10 @@ const data: { navMain: NavigationGroup[] } = {
           url: "/dashboard/manufacturing",
         },
         {
+          title: "Board",
+          url: "/dashboard/manufacturing/board",
+        },
+        {
           title: "Metal godown",
           url: "/dashboard/manufacturing/metal",
         },

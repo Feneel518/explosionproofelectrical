@@ -40,7 +40,7 @@ export function OpeningPiecesDialog({ casting, today, ...opener }: { casting: Ca
   return <ActionDialog {...opener} title={`Count ${casting.name}`} description="Choose where the pieces are lying, then enter how many you counted there.">{(close) => <OpeningPieces casting={casting} today={today} close={close} />}</ActionDialog>;
 }
 const PLACE_HINT: Partial<Record<Place, string>> = {
-  NEW: "Not machined or drilled yet", PAINT: "Machining and drilling both done", STOCK: "Painted, ready for assembly. This is the On Hand figure in Inventory",
+  NEW: "Not machined or drilled yet", PAINT: "Machining and drilling both done", STOCK: "All work done. This is the On Hand figure in Inventory",
 };
 function OpeningPieces({ casting, today, close }: { casting: CastingInfo; today: string; close: () => void }) {
   const [place, setPlace] = React.useState<Place | null>(null);

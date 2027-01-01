@@ -7,18 +7,18 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { countAction, doWorkAction, rejectCastingAction } from "@/lib/actions/dashboard/manufacturing/shop/shopActions";
 import { fmt } from "@/lib/shopfloor/format";
-import type { CastingInfo, FloorPieces, Metal } from "@/lib/shopfloor/queries";
-import { kg, PLACE_LABEL, STEP_LABEL, stepsAt, type Place, type Step } from "@/lib/shopfloor/rules";
+import type { CastingInfo, Metal } from "@/lib/shopfloor/queries";
+import { cellKey, cellLabel, kg, STEP_LABEL, stepsAt, WORK_PLACES, type Cell, type Place, type Step } from "@/lib/shopfloor/rules";
 import { Empty, Panel, Row, Rows } from "./Layout";
 import { ActionDialog, BigNumber, Choice, emptyExtra, ItemPicture, MoreDetails, MoreMenu, SaveButton, SearchBox, useSearch, useShopAction } from "./ui";
 
-export type FloorCasting = CastingInfo & { pieces: FloorPieces; makerIds: string[] };
-type Shared = { makers: { id: string; name: string }[]; metals: Metal[]; workers: string[]; today: string; canWrite: boolean };
-const STEP_ICON: Record<Step, typeof Drill> = { MACHINING: Settings2, DRILLING: Drill, PAINTING: PaintRoller };
+export type FloorCasting = CastingInfo & { cells: Cell[]; makerIds: string[] };
+export type Shared = { makers: { id: string; name: string }[]; metals: Metal[]; workers: string[]; today: string; canWrite: boolean };
+export const STEP_ICON: Record<Step, typeof Drill> = { MACHINING: Settings2, DRILLING: Drill, PAINTING: PaintRoller };
 const REASONS = ["Blow hole", "Crack", "Wrong size", "Broken in work"];
 
 const TABS: { key: string; title: string; places: Place[]; empty: string }[] = [
-  { key: "work", title: "Machine & drill", places: ["NEW", "MACHINED", "DRILLED"], empty: "Nothing to machine or drill." },
+  { key: "work", title: "Machine & drill", places: WORK_PLACES, empty: "Nothing to machine or drill." },
   { key: "paint", title: "Paint", places: ["PAINT"], empty: "Nothing to paint." },
   { key: "stock", title: "Stock", places: ["STOCK"], empty: "No castings in stock." },
 ];
@@ -33,45 +33,46 @@ export function SectionBoard({ castings, tab, assembly, inAssembly, none, ...sha
     <Tabs value={open} onValueChange={setOpen} className="gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <TabsList className="w-full max-sm:grid max-sm:h-auto! max-sm:grid-cols-2 sm:w-fit">
-          {TABS.map(({ key, title, places }) => <TabsTrigger key={key} value={key} className="max-sm:h-11 sm:px-4">{title}<span className="tabular-nums opacity-80">{fmt(castings.reduce((sum, row) => sum + places.reduce((all, place) => all + Math.max(0, row.pieces[place]), 0), 0))}</span></TabsTrigger>)}
+          {TABS.map(({ key, title, places }) => <TabsTrigger key={key} value={key} className="max-sm:h-11 sm:px-4">{title}<span className="tabular-nums opacity-80">{fmt(castings.reduce((sum, row) => sum + row.cells.reduce((all, cell) => all + (places.includes(cell.place) ? Math.max(0, cell.qty) : 0), 0), 0))}</span></TabsTrigger>)}
           <TabsTrigger value={ASSEMBLY} className="max-sm:h-11 sm:px-4">Assembly<span className="tabular-nums opacity-80">{fmt(inAssembly)}</span></TabsTrigger>
         </TabsList>
         {castings.length > 6 && open !== ASSEMBLY && <div className="w-full sm:w-72"><SearchBox label="Search castings" value={query} onChange={setQuery} /></div>}
       </div>
       {TABS.map(({ key, places, empty }) => {
-        const rows = found.flatMap((casting) => places.filter((place) => casting.pieces[place] > 0).map((place) => ({ casting, place })));
-        return <TabsContent key={key} value={key}><Panel>{rows.length ? <Rows>{rows.map(({ casting, place }) => <PieceRow key={casting.id + place} casting={casting} place={place} {...shared} />)}</Rows> : castings.length ? <Empty>{query ? `Nothing found for “${query}”.` : empty}</Empty> : none}</Panel></TabsContent>;
+        const rows = found.flatMap((casting) => places.flatMap((place) => casting.cells.filter((cell) => cell.place === place && cell.qty > 0)).map((cell) => ({ casting, cell })));
+        return <TabsContent key={key} value={key}><Panel>{rows.length ? <Rows>{rows.map(({ casting, cell }) => <PieceRow key={cellKey(casting.id, cell)} casting={casting} cell={cell} {...shared} />)}</Rows> : castings.length ? <Empty>{query ? `Nothing found for “${query}”.` : empty}</Empty> : none}</Panel></TabsContent>;
       })}
       <TabsContent value={ASSEMBLY}>{assembly}</TabsContent>
     </Tabs>
   );
 }
 
-function PieceRow({ casting, place, ...shared }: { casting: FloorCasting; place: Place } & Shared) {
-  const waiting = casting.pieces[place];
+function PieceRow({ casting, cell, ...shared }: { casting: FloorCasting; cell: Cell } & Shared) {
+  const { place, work, qty: waiting } = cell;
+  const steps = work ? [work] : stepsAt(place, casting);
   return (
-    <Row picture={<ItemPicture name={casting.name} photoUrl={casting.photoUrl} />} title={casting.name} note={PLACE_LABEL[place]} figure={fmt(waiting)} figureNote={waiting === 1 ? "piece" : "pieces"} actionsClass={place === "STOCK" ? undefined : place === "PAINT" ? "sm:w-48" : "sm:w-[22rem]"} actions={shared.canWrite && <>
-      {stepsAt(place).map((step) => {
+    <Row picture={<ItemPicture name={casting.name} photoUrl={casting.photoUrl} />} title={casting.name} note={cellLabel(cell)} figure={fmt(waiting)} figureNote={waiting === 1 ? "piece" : "pieces"} actionsClass={place === "STOCK" ? undefined : steps.length === 1 ? "sm:w-48" : steps.length === 2 ? "sm:w-[22rem]" : "sm:w-[31rem]"} actions={shared.canWrite && <>
+      {steps.map((step) => {
         const Icon = STEP_ICON[step];
         return (
           <ActionDialog key={step} title={`${STEP_LABEL[step]} done`} description={`${casting.name}. ${waiting} waiting.`} trigger={<Button variant="outline" className="h-11 min-w-0 flex-1 px-2 sm:flex-none sm:px-3"><Icon className="hidden sm:block" />{STEP_LABEL[step]} done</Button>}>
-            {(close) => <WorkForm {...{ casting, place, step, waiting, close, ...shared }} />}
+            {(close) => <WorkForm {...{ casting, place, work, step, waiting, close, ...shared }} />}
           </ActionDialog>
         );
       })}
       <MoreMenu label={casting.name} items={[
-        { label: "Bad pieces", icon: ThumbsDown, dialog: (opener) => <ActionDialog {...opener} title="Bad pieces" description={`${casting.name}. ${waiting} here.`}>{(close) => <RejectForm {...{ casting, place, waiting, close, ...shared }} />}</ActionDialog> },
-        { label: "Count", icon: Hash, dialog: (opener) => <ActionDialog {...opener} title={`Count ${casting.name}`} description={`${PLACE_LABEL[place]}: the book says ${waiting}.`}>{(close) => <CountPieces castingId={casting.id} place={place} today={shared.today} close={close} />}</ActionDialog> },
+        { label: "Bad pieces", icon: ThumbsDown, dialog: (opener) => <ActionDialog {...opener} title="Bad pieces" description={`${casting.name}. ${waiting} here.`}>{(close) => <RejectForm {...{ casting, place, work, waiting, close, ...shared }} />}</ActionDialog> },
+        { label: "Count", icon: Hash, dialog: (opener) => <ActionDialog {...opener} title={`Count ${casting.name}`} description={`${cellLabel(cell)}: the book says ${waiting}.`}>{(close) => <CountPieces castingId={casting.id} place={place} work={work} today={shared.today} close={close} />}</ActionDialog> },
       ]} />
     </>} />
   );
 }
 
-export function CountPieces({ castingId, place, today, close }: { castingId: string; place: Place; today: string; close: () => void }) {
+export function CountPieces({ castingId, place, work, today, close }: { castingId: string; place: Place; work?: Step | null; today: string; close: () => void }) {
   const { pending, run } = useShopAction();
   const [counted, setCounted] = React.useState("");
   return (
-    <form className="space-y-5" onSubmit={(event) => { event.preventDefault(); run(() => countAction({ date: today, castingMasterId: castingId, place, counted: Number(counted) }), close); }}>
+    <form className="space-y-5" onSubmit={(event) => { event.preventDefault(); run(() => countAction({ date: today, castingMasterId: castingId, place, work, counted: Number(counted) }), close); }}>
       <BigNumber label="Pieces you counted" value={counted} onChange={setCounted} />
       <SaveButton pending={pending} disabled={counted === ""}>Save count</SaveButton>
     </form>
@@ -104,7 +105,7 @@ function BadFields({ state: { bad, setBad, weight, scrap, options }, max }: { st
   );
 }
 
-function WorkForm({ casting, place, step, waiting, makers, metals, workers, today, close }: { casting: FloorCasting; place: Place; step: Step; waiting: number; close: () => void } & Shared) {
+export function WorkForm({ casting, place, work, step, waiting, makers, metals, workers, today, close }: { casting: FloorCasting; place: Place; work: Step | null; step: Step; waiting: number; close: () => void } & Shared) {
   const { pending, run } = useShopAction();
   const [good, setGood] = React.useState("");
   const [showBad, setShowBad] = React.useState(false);
@@ -113,7 +114,7 @@ function WorkForm({ casting, place, step, waiting, makers, metals, workers, toda
   const done = Number(good || 0);
   const badQty = showBad ? Number(state.bad.qty || 0) : 0;
   return (
-    <form className="space-y-5" onSubmit={(event) => { event.preventDefault(); run(() => doWorkAction({ ...extra, castingMasterId: casting.id, place, step, goodQty: done, bad: showBad ? state.value : null }), close); }}>
+    <form className="space-y-5" onSubmit={(event) => { event.preventDefault(); run(() => doWorkAction({ ...extra, castingMasterId: casting.id, place, work, step, goodQty: done, bad: showBad ? state.value : null }), close); }}>
       <BigNumber label="Good pieces done" value={good} max={waiting - badQty} onChange={setGood} />
       {showBad ? <BadFields state={state} max={waiting - done} /> : <Button type="button" variant="outline" className="w-full" onClick={() => setShowBad(true)}><ThumbsDown className="size-4" />Some are bad</Button>}
       <MoreDetails value={extra} onChange={setExtra} today={today} workers={workers} />
@@ -122,11 +123,11 @@ function WorkForm({ casting, place, step, waiting, makers, metals, workers, toda
   );
 }
 
-function RejectForm({ casting, place, waiting, makers, metals, today, close }: { casting: FloorCasting; place: Place; waiting: number; close: () => void } & Shared) {
+export function RejectForm({ casting, place, work, waiting, makers, metals, today, close }: { casting: FloorCasting; place: Place; work: Step | null; waiting: number; close: () => void } & Shared) {
   const { pending, run } = useShopAction();
   const state = useBad(casting, makers, metals);
   return (
-    <form className="space-y-5" onSubmit={(event) => { event.preventDefault(); const { value } = state; if (value) run(() => rejectCastingAction({ date: today, castingMasterId: casting.id, place, ...value }), close); }}>
+    <form className="space-y-5" onSubmit={(event) => { event.preventDefault(); const { value } = state; if (value) run(() => rejectCastingAction({ date: today, castingMasterId: casting.id, place, work, ...value }), close); }}>
       <BadFields state={state} max={waiting} />
       <SaveButton pending={pending} disabled={!state.value || state.value.qty > waiting}>Save bad pieces</SaveButton>
     </form>

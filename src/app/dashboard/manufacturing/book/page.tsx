@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 
 const VIEWS: Record<string, { label: string; kinds?: ShopEntryKind[] }> = {
   all: { label: "All" }, metal: { label: "Metal", kinds: ["METAL_GIVEN", "METAL_RETURNED", "BALANCE_SET"] }, castings: { label: "Castings came", kinds: ["CASTINGS_IN"] },
-  work: { label: "Section work", kinds: ["WORK"] }, bad: { label: "Bad pieces", kinds: ["REJECT"] }, assembly: { label: "Assembly", kinds: ["ASSEMBLY", "ASSEMBLY_START", "ASSEMBLY_DONE", "ASSEMBLY_BACK"] }, count: { label: "Counts", kinds: ["COUNT"] },
+  work: { label: "Section work", kinds: ["WORK", "WORK_START"] }, bad: { label: "Bad pieces", kinds: ["REJECT"] }, assembly: { label: "Assembly", kinds: ["ASSEMBLY", "ASSEMBLY_START", "ASSEMBLY_ADD", "ASSEMBLY_DONE", "ASSEMBLY_BACK"] }, count: { label: "Counts", kinds: ["COUNT"] },
 };
 const PAGE = 50;
 

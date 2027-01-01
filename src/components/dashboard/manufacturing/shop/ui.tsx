@@ -16,10 +16,13 @@ import { cn } from "@/lib/utils";
 export function useShopAction() {
   const router = useRouter();
   const [pending, start] = React.useTransition();
-  const run = (work: () => Promise<ShopResult>, done?: () => void) => start(async () => {
+  /** `before` shows the expected result at once; React drops it if the save fails. */
+  const run = (work: () => Promise<ShopResult>, done?: () => void, before?: () => void) => start(async () => {
+    before?.();
     try {
       const result = await work();
-      if (!result.ok) { toast.error(result.message, { duration: 8000 }); return; }
+      // Often someone else moved it first, so show how things are now.
+      if (!result.ok) { toast.error(result.message, { duration: 8000 }); router.refresh(); return; }
       const { entryId } = result;
       toast.success(result.message, entryId ? {
         duration: 10000,

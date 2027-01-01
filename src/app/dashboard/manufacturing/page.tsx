@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Boxes, Drill, Factory, Hand, PackageCheck, PackageOpen, PaintRoller, Warehouse, Wrench } from "lucide-react";
+import { Boxes, Columns3, Drill, Factory, Hand, PackageCheck, PackageOpen, PaintRoller, Warehouse, Wrench } from "lucide-react";
 
 import { EntryList } from "@/components/dashboard/manufacturing/shop/EntryList";
 import { Empty, FlowStrip, PageHeader, Panel, Row, Rows } from "@/components/dashboard/manufacturing/shop/Layout";
@@ -11,7 +11,7 @@ import { prisma } from "@/lib/prisma/db";
 import { entryInclude } from "@/lib/shopfloor/book";
 import { fmt, fmtKg, istToday } from "@/lib/shopfloor/format";
 import { getAssemblyJobs, getBuildables, getFloor, getMakerBalances, getMetals } from "@/lib/shopfloor/queries";
-import { canMake, kg, type Place } from "@/lib/shopfloor/rules";
+import { canMake, kg, WORK_PLACES, type Place } from "@/lib/shopfloor/rules";
 
 export const dynamic = "force-dynamic";
 
@@ -34,6 +34,7 @@ export default async function ManufacturingPage() {
   return (
     <div className="space-y-6">
       <PageHeader title="Manufacturing" description="Where your material is right now, from metal to finished product.">
+        <Button asChild variant="outline"><Link href={`${BASE}/board`}><Columns3 />Open board</Link></Button>
         {canWrite && makers.length > 0 && <>
           {metals.length > 0 && <MetalMoveDialog mode="give" metals={metals} makers={makerOptions.filter((maker) => maker.kind !== "VENDOR")} today={istToday()} trigger={<Button variant="outline"><Hand />Give metal</Button>} />}
           <Button asChild><Link href={`${BASE}/foundry?receive=1`}><PackageOpen />Castings came</Link></Button>
@@ -53,7 +54,7 @@ export default async function ManufacturingPage() {
       <FlowStrip steps={[
         { href: `${BASE}/metal`, icon: Warehouse, label: "Metal godown", value: fmtKg(kg(sum(metals.map((row) => row.inStock)))), note: "Ingot and scrap" },
         { href: `${BASE}/foundry`, icon: Factory, label: "With foundry", value: fmtKg(kg(sum(makerOptions.map((row) => Math.max(0, row.balanceKg))))), note: "Castings still to come" },
-        { href: `${BASE}/sections`, icon: Drill, label: "Machining and drilling", value: at("NEW", "MACHINED", "DRILLED"), note: "Pieces waiting" },
+        { href: `${BASE}/sections`, icon: Drill, label: "Machining and drilling", value: at(...WORK_PLACES), note: "Pieces waiting" },
         { href: `${BASE}/sections?tab=paint`, icon: PaintRoller, label: "Painting", value: at("PAINT"), note: "Pieces waiting" },
         { href: `${BASE}/sections?tab=stock`, icon: Boxes, label: "Casting stock", value: at("STOCK"), note: "Ready for assembly" },
         { href: `${BASE}/assembly`, icon: Wrench, label: "In assembly", value: fmt(sum(jobs.map((row) => row.qty))), note: "Products being made" },

@@ -1,0 +1,34 @@
+.board { scrollbar-width: thin; scrollbar-color: color-mix(in oklch, var(--border) 80%, transparent) transparent; }
+.column { background: linear-gradient(180deg, color-mix(in oklch, var(--tone) 9%, var(--background)) 0, color-mix(in oklch, var(--card) 45%, var(--background)) 9rem); transition: opacity .2s, box-shadow .2s; }
+.columnOpen { box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--tone) 45%, transparent); }
+.columnOver { box-shadow: inset 0 0 0 2px var(--tone), 0 0 48px -12px var(--tone); }
+.list { scrollbar-width: none; }
+.list::-webkit-scrollbar { display: none; }
+
+.card {
+  background:
+    radial-gradient(120% 80% at 100% 0, color-mix(in oklch, var(--tone) 16%, transparent), transparent 62%),
+    linear-gradient(180deg, color-mix(in oklch, var(--card) 88%, white), var(--card));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .1), inset 0 0 0 1px rgb(255 255 255 / .07), 0 10px 24px -14px rgb(0 0 0 / .7);
+  transition: box-shadow .2s ease, transform .2s cubic-bezier(.2, .8, .2, 1);
+  -webkit-touch-callout: none;
+}
+@media (hover: hover) {
+  .card:hover { transform: translateY(-2px); box-shadow: inset 0 1px 0 rgb(255 255 255 / .14), inset 0 0 0 1px color-mix(in oklch, var(--tone) 50%, transparent), 0 18px 32px -16px rgb(0 0 0 / .85); }
+}
+.lifted { box-shadow: inset 0 1px 0 rgb(255 255 255 / .18), inset 0 0 0 1px var(--tone), 0 32px 56px -14px rgb(0 0 0 / .85); }
+.target { box-shadow: inset 0 0 0 2px var(--tone), 0 0 36px -8px var(--tone); }
+
+/* Moving stripes: work is going on right now. */
+.going {
+  background-color: color-mix(in oklch, var(--step) 22%, transparent);
+  background-image: linear-gradient(115deg, transparent 30%, color-mix(in oklch, var(--step) 32%, transparent) 30% 55%, transparent 55%);
+  background-size: 22px 100%;
+  animation: run 1.1s linear infinite;
+}
+@keyframes run { to { background-position-x: 22px; } }
+@media (prefers-reduced-motion: reduce) {
+  .going { animation: none; }
+  .card, .column { transition: none; }
+  .card:hover { transform: none; }
+}

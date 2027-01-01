@@ -8,7 +8,7 @@ import { hasPermission } from "@/lib/check/permissionPolicy";
 import { requirePagePermission } from "@/lib/check/permissions";
 import { prisma } from "@/lib/prisma/db";
 import { istToday } from "@/lib/shopfloor/format";
-import { emptyFloor, getAssemblyJobs, getBuildables, getCastings, getFloor, getLastTerms, getMetals } from "@/lib/shopfloor/queries";
+import { getAssemblyJobs, getBuildables, getCastings, getCells, getLastTerms, getMetals } from "@/lib/shopfloor/queries";
 import { getShopWorkers } from "@/lib/shopfloor/workers";
 
 export const dynamic = "force-dynamic";
@@ -17,10 +17,10 @@ export default async function SectionsPage({ searchParams }: { searchParams: Pro
   const { user } = await requirePagePermission("production.read");
   const { tab } = await searchParams;
   const [castings, floor, terms, metals, makers, workers, jobs, products] = await Promise.all([
-    getCastings(), getFloor(), getLastTerms(), getMetals(), prisma.castingMaker.findMany({ where: { isActive: true }, orderBy: { name: "asc" }, select: { id: true, name: true } }), getShopWorkers(), getAssemblyJobs(), getBuildables(),
+    getCastings(), getCells(), getLastTerms(), getMetals(), prisma.castingMaker.findMany({ where: { isActive: true }, orderBy: { name: "asc" }, select: { id: true, name: true } }), getShopWorkers(), getAssemblyJobs(), getBuildables(),
   ]);
   const canWrite = hasPermission(user, "production.write"), today = istToday();
-  const onFloor = castings.map((row) => ({ ...row, pieces: floor.get(row.id) ?? emptyFloor(), makerIds: makers.filter((maker) => terms.has(`${maker.id}:${row.id}`)).map((maker) => maker.id) })).filter((row) => Object.values(row.pieces).some((qty) => qty > 0));
+  const onFloor = castings.map((row) => ({ ...row, cells: floor.get(row.id) ?? [], makerIds: makers.filter((maker) => terms.has(`${maker.id}:${row.id}`)).map((maker) => maker.id) })).filter((row) => row.cells.some((cell) => cell.qty > 0));
   return (
     <div className="space-y-6">
       <PageHeader title="Sections" description="When work is done, press the button. The pieces move to the next place." />

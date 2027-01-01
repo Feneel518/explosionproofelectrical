@@ -2,9 +2,9 @@ import "server-only";
 import type { Prisma, ShopEntryKind } from "@prisma/client";
 import { getFinancialYearLabel } from "@/lib/helpers/globalHelpers/financialYear";
 import { postStockMovement } from "@/lib/helpers/inventory/postStockMovement";
-import { emptyFloor, getFloor, getInAssembly } from "./queries";
+import { getCells, getInAssembly } from "./queries";
 import { getUntrackedStockIds } from "@/lib/helpers/inventory/stockTracking";
-import { kg, partsLeaving, PLACE_LABEL, type NeededPart, type Place } from "./rules";
+import { cellLabel, kg, partsLeaving, type NeededPart, type Place, type Step } from "./rules";
 
 export type Tx = Prisma.TransactionClient;
 export type User = { id: string; email?: string | null };
@@ -38,21 +38,25 @@ export async function startCounting(tx: Tx, items: { rawMaterialId?: string | nu
   if (castings.length) await tx.castingMaster.updateMany({ where: { id: { in: castings }, trackStock: false }, data });
 }
 
+/** Pieces lying at a place with this work going on, or with none. */
+export const piecesAt = async (tx: Tx, castingMasterId: string, place: Place, work: Step | null = null) =>
+  (await getCells(tx, castingMasterId)).get(castingMasterId)?.find((cell) => cell.place === place && cell.work === work)?.qty ?? 0;
+
 /** Refuses to take more pieces or kilograms from a place than are lying there. */
-export async function checkAvailable(tx: Tx, moves: Pick<Move, "rawMaterialId" | "castingMasterId" | "fromPlace" | "qty">[], undoing = false) {
-  const wanted = new Map<string, { raw?: string; casting?: string; place: Place; qty: number }>();
+export async function checkAvailable(tx: Tx, moves: Pick<Move, "rawMaterialId" | "castingMasterId" | "fromPlace" | "fromWork" | "qty">[], undoing = false) {
+  const wanted = new Map<string, { raw?: string; casting?: string; place: Place; work: Step | null; qty: number }>();
   for (const move of moves) {
     // Pieces in assembly belong to one product and are checked against it.
     if (!move.fromPlace || move.fromPlace === "ASSEMBLY" || !move.qty) continue;
-    const key = `${move.rawMaterialId ?? move.castingMasterId}:${move.fromPlace}`;
-    const row = wanted.get(key) ?? { raw: move.rawMaterialId ?? undefined, casting: move.castingMasterId ?? undefined, place: move.fromPlace, qty: 0 };
+    const key = `${move.rawMaterialId ?? move.castingMasterId}:${move.fromPlace}:${move.fromWork ?? ""}`;
+    const row = wanted.get(key) ?? { raw: move.rawMaterialId ?? undefined, casting: move.castingMasterId ?? undefined, place: move.fromPlace, work: move.fromWork ?? null, qty: 0 };
     row.qty += move.qty;
     wanted.set(key, row);
   }
   for (const row of wanted.values()) {
     let have: number, name: string, unit: string;
     if (row.casting) {
-      have = ((await getFloor(tx, row.casting)).get(row.casting) ?? emptyFloor())[row.place];
+      have = await piecesAt(tx, row.casting, row.place, row.work);
       name = (await tx.castingMaster.findUniqueOrThrow({ where: { id: row.casting }, select: { castingItemName: true } })).castingItemName;
       unit = "pieces";
     } else {
@@ -61,7 +65,7 @@ export async function checkAvailable(tx: Tx, moves: Pick<Move, "rawMaterialId" |
     }
     if (kg(have) >= kg(row.qty)) continue;
     if (undoing) throw new Error(`${name} from this entry has already moved on. Undo the later entry first.`);
-    const place = row.place === "STOCK" ? "in stock" : `at “${PLACE_LABEL[row.place]}”`;
+    const place = row.place === "STOCK" ? "in stock" : `at “${cellLabel(row)}”`;
     throw new Error(`${name}: only ${num(Math.max(0, have))} ${unit} ${place}, but ${num(row.qty)} needed.`);
   }
 }

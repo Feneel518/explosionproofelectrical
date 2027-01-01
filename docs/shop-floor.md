@@ -4,6 +4,7 @@ Everything is under **Manufacturing** in the menu. The Overview shows where all 
 
 | Page | Use it for |
 | --- | --- |
+| Board | Drag castings between stock, machining, drilling, painting and assembly |
 | Metal godown | Ingot and scrap stock, jalan %, bill weight checks |
 | Foundry & die holders | Give metal, receive castings, metal balance, monthly bill |
 | Sections | Machining, drilling and painting done, bad pieces |
@@ -26,10 +27,11 @@ Everything is under **Manufacturing** in the menu. The Overview shows where all 
 - **Bad later, sent back to him:** the weight returns to his balance and his payment is deducted at his last rate for that casting.
 - **Spoiled in our shop:** the weight goes to our scrap. The foundry man is still paid.
 - **His own metal:** his balance does not change. The bill adds his metal price. Outside vendors are always on their own metal.
-- **Machining and drilling** can be done in either order. Both are needed before painting, unless switched off for that casting.
+- **Machining, drilling and painting** can be done in any order. A casting is ready to assemble once every step it needs is done.
+- **Board:** dropping a card on a stage starts that work. Nothing is ticked until **Done** is pressed. Pieces with work left go back to In stock with their ticks. Dropping a ready casting on a product in assembly adds it to those pieces.
 - **Weight alert:** a lot more than 5% from the usual weight is marked.
 - **Inventory → Stock** lists every casting by place (machining and drilling, painting, in stock, in assembly) from the moment it is received. On Hand and Available below it count only pieces ready for assembly.
-- **Assembly** is by product and wattage. It is on the Assembly page and as the last tab in Sections. **Start** takes the ticked parts that are ready out of stock and shows the pieces as in assembly. It needs one casting for every piece; parts left unticked or still short are listed under the product and are taken from stock at the finish. **Finished** adds them to finished products, and can be entered in parts. **Put back** returns the parts, for example to make another wattage. **⋯ → Already assembled** does both steps at once.
+- **Assembly** is by product and wattage. It is on the Assembly page and as the last tab in Sections. **Start** takes the ticked parts that are ready out of stock and shows the pieces as in assembly. It needs one casting for every piece; parts left unticked or still short are listed under the product. Add them from the Board as they get ready; whatever is still missing at the finish is taken from stock. **Finished** adds them to finished products, and can be entered in parts. **Put back** returns the parts, for example to make another wattage. **⋯ → Already assembled** does both steps at once.
 - **A part goes bad in assembly:** enter it as bad from stock (Sections → Stock → Bad pieces, or Damaged part), because its replacement comes from there.
 - **Invoice** takes finished products first. Then it finishes the ones in assembly. Parts are deducted only for pieces that were not entered in Assembly. An invoice is never refused for short parts; their stock goes below zero and needs a count.
 - A part on a parts list cannot be issued for internal use in **Material issues**, because it would be deducted twice.
@@ -40,4 +42,4 @@ The older casting jobs remain at `/dashboard/manufacturing/casting-jobs`. Use on
 
 ## Rollout
 
-Apply `prisma/migrations/20261230100000_shop_floor/migration.sql` and `prisma/migrations/20261231090000_in_assembly/migration.sql` before deploying. They add three tables, optional columns and new types. Existing rows are not changed.
+Apply `20261230100000_shop_floor`, `20261231090000_in_assembly` and `20270101120000_shop_board` from `prisma/migrations` before deploying. They add three tables, optional columns and new types. Existing rows are not changed.

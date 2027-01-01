@@ -3,25 +3,43 @@ import type { Prisma } from "@prisma/client";
 import { catalogItemTitle } from "@/lib/products/catalogNames";
 import { getTrackingMode } from "@/lib/helpers/inventory/stockTracking";
 import { prisma } from "@/lib/prisma/db";
-import { canFinish, FLOOR_PLACES, kg, type HeldPart, type Place } from "./rules";
+import { canFinish, FLOOR_PLACES, kg, WORK_PLACES, type Cell, type HeldPart, type Place } from "./rules";
 
 type Db = Prisma.TransactionClient | typeof prisma;
 export type FloorPieces = Record<Place, number>;
-export const emptyFloor = (): FloorPieces => ({ NEW: 0, MACHINED: 0, DRILLED: 0, PAINT: 0, STOCK: 0, ASSEMBLY: 0 });
+export const emptyFloor = (): FloorPieces => ({ NEW: 0, MACHINED: 0, DRILLED: 0, PAINT: 0, STOCK: 0, ASSEMBLY: 0, PAINTED: 0, MACHINED_PAINTED: 0, DRILLED_PAINTED: 0 });
 
 const BOOK_PLACES: Place[] = [...FLOOR_PLACES, "ASSEMBLY"];
 
-/** Pieces lying at each floor place, counted from the shop book. Stock comes from the stock ledger. */
-export async function getFloor(db: Db = prisma, castingMasterId?: string): Promise<Map<string, FloorPieces>> {
+function put(cells: Map<string, Cell[]>, id: string, cell: Cell) {
+  const rows = cells.get(id) ?? [];
+  const same = rows.find((row) => row.place === cell.place && row.work === cell.work);
+  if (same) same.qty = kg(same.qty + cell.qty);
+  else rows.push({ ...cell });
+  cells.set(id, rows);
+}
+
+/** Pieces of each casting by place and by the work going on, counted from the shop book. Stock comes from the stock ledger. */
+export async function getCells(db: Db = prisma, castingMasterId?: string): Promise<Map<string, Cell[]>> {
   const where: Prisma.ShopMoveWhereInput = { castingMasterId: castingMasterId ?? { not: null }, entry: { undoneAt: null } };
-  const into = await db.shopMove.groupBy({ by: ["castingMasterId", "toPlace"], where: { ...where, toPlace: { in: BOOK_PLACES } }, _sum: { qty: true } });
-  const out = await db.shopMove.groupBy({ by: ["castingMasterId", "fromPlace"], where: { ...where, fromPlace: { in: BOOK_PLACES } }, _sum: { qty: true } });
+  const into = await db.shopMove.groupBy({ by: ["castingMasterId", "toPlace", "toWork"], where: { ...where, toPlace: { in: BOOK_PLACES } }, _sum: { qty: true } });
+  const out = await db.shopMove.groupBy({ by: ["castingMasterId", "fromPlace", "fromWork"], where: { ...where, fromPlace: { in: BOOK_PLACES } }, _sum: { qty: true } });
   const stock = await db.stockBalance.findMany({ where: { castingMasterId: castingMasterId ?? { not: null } }, select: { castingMasterId: true, qtyOnHand: true } });
+  const cells = new Map<string, Cell[]>();
+  for (const row of into) put(cells, row.castingMasterId!, { place: row.toPlace!, work: row.toWork, qty: Number(row._sum.qty ?? 0) });
+  for (const row of out) put(cells, row.castingMasterId!, { place: row.fromPlace!, work: row.fromWork, qty: -Number(row._sum.qty ?? 0) });
+  for (const row of stock) put(cells, row.castingMasterId!, { place: "STOCK", work: null, qty: Number(row.qtyOnHand) });
+  return cells;
+}
+
+/** Pieces at each place, whether or not work is going on. */
+export async function getFloor(db: Db = prisma, castingMasterId?: string): Promise<Map<string, FloorPieces>> {
   const floor = new Map<string, FloorPieces>();
-  const at = (id: string) => floor.get(id) ?? floor.set(id, emptyFloor()).get(id)!;
-  for (const row of into) at(row.castingMasterId!)[row.toPlace!] += Number(row._sum.qty ?? 0);
-  for (const row of out) at(row.castingMasterId!)[row.fromPlace!] -= Number(row._sum.qty ?? 0);
-  for (const row of stock) at(row.castingMasterId!).STOCK = Number(row.qtyOnHand);
+  for (const [id, cells] of await getCells(db, castingMasterId)) {
+    const pieces = emptyFloor();
+    for (const cell of cells) pieces[cell.place] += cell.qty;
+    floor.set(id, pieces);
+  }
   return floor;
 }
 
@@ -29,7 +47,7 @@ export type InAssembly = { variantId: string; qty: number; since: string; parts:
 
 /** Products started but not finished, with the parts taken for them. */
 export async function getInAssembly(db: Db = prisma, variantId?: string): Promise<Map<string, InAssembly>> {
-  const where: Prisma.ShopEntryWhereInput = { undoneAt: null, variantId: variantId ?? { not: null }, kind: { in: ["ASSEMBLY_START", "ASSEMBLY_DONE", "ASSEMBLY_BACK"] } };
+  const where: Prisma.ShopEntryWhereInput = { undoneAt: null, variantId: variantId ?? { not: null }, kind: { in: ["ASSEMBLY_START", "ASSEMBLY_ADD", "ASSEMBLY_DONE", "ASSEMBLY_BACK"] } };
   const totals = new Map<string, number>();
   for (const row of await db.shopEntry.groupBy({ by: ["variantId", "kind"], where, _sum: { qty: true } })) {
     totals.set(row.variantId!, (totals.get(row.variantId!) ?? 0) + (row.kind === "ASSEMBLY_START" ? 1 : -1) * (row._sum.qty ?? 0));
@@ -185,8 +203,9 @@ export async function getBuildables(variantIds?: string[]): Promise<Buildable[]>
   }).sort((a, b) => b.ordered - a.ordered || a.title.localeCompare(b.title));
 }
 
-/** `missing` parts were short at the start. They are taken from stock when the pieces are finished. */
-export type AssemblyJob = { variantId: string; title: string; photoUrl: string | null; qty: number; since: string; canFinish: number; missing: { name: string; qty: number; inStock: number; coming: number }[] };
+/** `missing` parts are not on the table yet. They can be added as they get ready; whatever is still missing at the finish is taken from stock. */
+export type JobPart = { key: string; id: string; type: "CASTING" | "RAW"; name: string; photoUrl: string | null; need: number; held: number; inStock: number; coming: number };
+export type AssemblyJob = { variantId: string; title: string; photoUrl: string | null; qty: number; since: string; canFinish: number; parts: JobPart[]; missing: { id: string; name: string; qty: number; inStock: number; coming: number }[] };
 
 /** What is on the assembly table, oldest first. */
 export async function getAssemblyJobs(): Promise<AssemblyJob[]> {
@@ -200,8 +219,9 @@ export async function getAssemblyJobs(): Promise<AssemblyJob[]> {
     const { qty, since, parts } = open.get(row.id)!;
     const needed = (products.find((product) => product.variantId === row.id)?.parts ?? []).filter((part) => part.counted)
       .map((part) => ({ ...part, held: parts.find((held) => (held.castingMasterId ?? held.rawMaterialId) === part.id)?.qty ?? 0 }));
-    const missing = needed.map((part) => ({ name: part.name, qty: kg(part.perUnit * qty - part.held), inStock: Math.max(0, part.inStock), coming: part.coming })).filter((part) => part.qty > 0);
-    return { variantId: row.id, title: catalogItemTitle(row.product, row), photoUrl: row.images[0]?.url ?? null, qty, since, missing, canFinish: canFinish(qty, needed) };
+    const missing = needed.map((part) => ({ id: part.id, name: part.name, qty: kg(part.perUnit * qty - part.held), inStock: Math.max(0, part.inStock), coming: part.coming })).filter((part) => part.qty > 0);
+    return { variantId: row.id, title: catalogItemTitle(row.product, row), photoUrl: row.images[0]?.url ?? null, qty, since, missing, canFinish: canFinish(qty, needed),
+      parts: needed.map(({ key, id, type, name, photoUrl, perUnit, held, inStock, coming }) => ({ key, id, type, name, photoUrl, need: kg(perUnit * qty), held, inStock: Math.max(0, inStock), coming })) };
   })
     .sort((a, b) => a.since.localeCompare(b.since) || a.title.localeCompare(b.title));
 }
@@ -216,7 +236,7 @@ export async function getCastingPlaces(): Promise<CastingPlacesRow[]> {
   const castings = await prisma.castingMaster.findMany({ where: { id: { in: held.map(([id]) => id) } }, orderBy: { castingItemName: "asc" }, select: { id: true, castingItemName: true } });
   return castings.map(({ id, castingItemName }) => {
     const pieces = floor.get(id)!;
-    const work = pieces.NEW + pieces.MACHINED + pieces.DRILLED;
+    const work = WORK_PLACES.reduce((sum, place) => sum + pieces[place], 0);
     return { id, name: castingItemName, work, paint: pieces.PAINT, stock: pieces.STOCK, assembly: pieces.ASSEMBLY, total: work + pieces.PAINT + pieces.STOCK + pieces.ASSEMBLY };
   });
 }

@@ -22,7 +22,7 @@ export default async function WorkerHistoryPage({ params, searchParams }: { para
   const version = await liveVersion();
   const worker = (await listWorkers()).find((row) => row.id === id);
   if (!worker) notFound();
-  const { month, total, days, before, after } = await getWorkerHistory(id, isMonth(asked) ? asked : istToday().slice(0, 7));
+  const { month, total, bad, days, before, after } = await getWorkerHistory(worker, isMonth(asked) ? asked : istToday().slice(0, 7));
   const arrow = (to: string | null, label: string, icon: React.ReactNode) => to
     ? <Button asChild size="icon" variant="outline" className="no-print size-11"><Link href={`/dashboard/manufacturing/workers/${id}?month=${to}`} aria-label={label}>{icon}</Link></Button>
     : <Button size="icon" variant="outline" className="no-print size-11" disabled aria-label={label}>{icon}</Button>;
@@ -35,14 +35,14 @@ export default async function WorkerHistoryPage({ params, searchParams }: { para
         {arrow(before, "Earlier month with work", <ChevronLeft />)}
         <h2 className="min-w-36 text-center font-medium">{monthWords(month)[1]}</h2>
         {arrow(after, "Later month with work", <ChevronRight />)}
-        <p className="ml-2 text-sm text-muted-foreground"><strong className="text-lg text-foreground tabular-nums">{fmt(total)}</strong> pieces on {days.length} {days.length === 1 ? "day" : "days"}</p>
-        {total > 0 && <div className="no-print ml-auto"><PrintButton label="Print" /></div>}
+        <p className="ml-2 text-sm text-muted-foreground"><strong className="text-lg text-foreground tabular-nums">{fmt(total)}</strong> pieces on {days.length} {days.length === 1 ? "day" : "days"}{bad > 0 && <span className="text-[#ffa6ad]">, {fmt(bad)} rejected</span>}</p>
+        {days.length > 0 && <div className="no-print ml-auto"><PrintButton label="Print" /></div>}
       </nav>
       {!days.length && <Panel><Empty>Nothing entered this month.</Empty></Panel>}
       {days.map((day) => (
-        <Panel key={day.date} title={dayWords(day.date)[1]} action={<span className="font-semibold tabular-nums">{fmt(day.total)} pieces</span>}>
+        <Panel key={day.date} title={dayWords(day.date)[1]} action={<span className="font-semibold tabular-nums">{fmt(day.total)} pieces{day.bad > 0 && <span className="text-[#ffa6ad]">, {fmt(day.bad)} rejected</span>}</span>}>
           <Rows>{day.items.map((item) => (
-            <Row key={`${item.section}:${item.key}`} picture={<ItemPicture name={item.name} photoUrl={item.photoUrl} className="size-16" />} title={item.name} note={<>{item.hindi !== item.name && <span lang="hi">{item.hindi}, </span>}{SECTION_WORDS[item.section][1]}</>} figure={fmt(item.qty)} figureNote="pieces" />
+            <Row key={`${item.section}:${item.key}:${item.bad}`} picture={<ItemPicture name={item.name} photoUrl={item.photoUrl} className="size-16" />} title={item.name} note={<>{item.hindi !== item.name && <span lang="hi">{item.hindi}, </span>}{SECTION_WORDS[item.section][1]}</>} figure={fmt(item.qty)} figureNote={item.bad ? <span className="text-[#ffa6ad]">rejected</span> : "pieces"} />
           ))}</Rows>
         </Panel>
       ))}

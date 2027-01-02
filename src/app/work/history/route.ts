@@ -10,5 +10,5 @@ export async function GET(request: Request) {
   const worker = await getWorker();
   if (!worker) return new Response(null, { status: 401 });
   const month = new URL(request.url).searchParams.get("month");
-  return Response.json(await getWorkerHistory(worker.id, isMonth(month) ? month : istToday().slice(0, 7)), { headers: { "Cache-Control": "no-store" } });
+  return Response.json(await getWorkerHistory(worker, isMonth(month) ? month : istToday().slice(0, 7)), { headers: { "Cache-Control": "no-store" } });
 }

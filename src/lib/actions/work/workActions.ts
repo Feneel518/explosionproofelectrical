@@ -1,8 +1,8 @@
 "use server";
 
-import { checkAvailable, leaveAssembly, runShop, save, takeParts, undoEntry, type ShopResult, type Tx, type User } from "@/lib/shopfloor/ledger";
+import { checkAvailable, leaveAssembly, neededParts, runShop, save, takeParts, undoEntry, type Move, type ShopResult, type Tx, type User } from "@/lib/shopfloor/ledger";
 import { getCells } from "@/lib/shopfloor/queries";
-import { cellsFor, FLOOR_PLACES, nextPlace, sendOptions, STEPS, stepsAt, takeFrom, type Step } from "@/lib/shopfloor/rules";
+import { cellsFor, FLOOR_PLACES, nextPlace, REJECT_REASONS, REJECT_WAITING, sendOptions, STEPS, stepsAt, takeFrom, type Step } from "@/lib/shopfloor/rules";
 import { getWorker, type ShopWorker } from "@/lib/shopfloor/workerAccess";
 import { ownToday } from "@/lib/shopfloor/workerWork";
 
@@ -57,6 +57,40 @@ export async function reportDoneAction({ id, key, qty }: { id: string; key: stri
 }
 
 /**
+ * Bad pieces found by a worker. They leave the floor at once and wait for the office to say where they go, because that changes the
+ * foundry's bill or the scrap. In assembly the worker says which part of the product is bad: it comes from stock, like its replacement.
+ */
+export async function reportBadAction({ id, key, part, qty, reason }: { id: string; key: string; part?: string; qty: number; reason: string }): Promise<ShopResult> {
+  return asWorker(async (tx, user, worker) => {
+    if (!UUID.test(id) || typeof key !== "string" || !Number.isInteger(qty) || qty < 1 || qty > 100_000 || !REJECT_REASONS.some((row) => row === reason)) throw new Error(WRONG);
+    const sent = await tx.shopEntry.findUnique({ where: { id }, select: { createdById: true, kind: true, moves: { select: { qty: true } } } });
+    if (sent && (sent.createdById !== worker.id || sent.kind !== "REJECT")) throw new Error(WRONG);
+    if (sent) return { message: String(sent.moves.reduce((sum, move) => sum + Number(move.qty), 0)), entryId: id };
+    const onlyLeft = (have: number) => new Error(`अब सिर्फ ${have} बचे हैं। / Only ${have} left now.`);
+    let name: string, moves: Move[];
+    if (worker.section === "ASSEMBLY") {
+      const [type, partId] = typeof part === "string" ? part.split(":") : [], variantId = key.split(":")[1];
+      const isPart = variantId && partId && (await neededParts(tx, variantId))?.some((row) => (type === "C" ? row.castingMasterId : row.rawMaterialId) === partId);
+      if (!isPart) throw new Error(WRONG);
+      const item = type === "C" ? { castingMasterId: partId } : { rawMaterialId: partId };
+      const have = Math.max(0, Math.floor(Number((await tx.stockBalance.findUnique({ where: type === "C" ? { castingMasterId: partId } : { rawMaterialId: partId }, select: { qtyOnHand: true } }))?.qtyOnHand ?? 0)));
+      if (qty > have) throw onlyLeft(have);
+      name = type === "C" ? (await tx.castingMaster.findUniqueOrThrow({ where: { id: partId } })).castingItemName : (await tx.rawMaterial.findUniqueOrThrow({ where: { id: partId } })).companyItemName;
+      moves = [{ ...item, fromPlace: "STOCK", qty, reason }];
+    } else {
+      const casting = await tx.castingMaster.findUnique({ where: { id: key } });
+      if (!casting || casting.deletedAt || casting.status !== "ACTIVE") throw new Error(WRONG);
+      const cells = cellsFor(worker.section, casting, (await getCells(tx, casting.id)).get(casting.id) ?? []);
+      const have = cells.reduce((sum, cell) => sum + cell.qty, 0);
+      if (qty > have) throw onlyLeft(have);
+      name = casting.castingItemName;
+      moves = takeFrom(cells, qty).map((cell) => ({ castingMasterId: casting.id, fromPlace: cell.place, fromWork: cell.work, qty: cell.qty, reason }));
+    }
+    return { message: String(qty), entryId: await save(tx, user, "REJECT", { id, workerName: worker.name, notes: REJECT_WAITING, note: `${name} reported bad` }, moves) };
+  });
+}
+
+/**
  * Sends the pieces of the worker's own entry to another section, or keeps them in theirs. It changes where that entry put them,
  * so there is still one entry, and one undo takes back both the work and the sending.
  */
@@ -75,10 +109,10 @@ export async function sendOnAction(entryId: string, to: Step): Promise<ShopResul
   });
 }
 
-/** Takes back the worker's own entry from today. */
+/** Takes back the worker's own entry from today. Bad pieces only until the office has decided about them. */
 export async function takeBackAction(entryId: string): Promise<ShopResult> {
   return asWorker(async (tx, user, worker) => {
-    if (typeof entryId !== "string" || !(await tx.shopEntry.count({ where: { ...ownToday(worker.id), id: entryId } }))) throw new Error(WRONG);
+    if (typeof entryId !== "string" || !(await tx.shopEntry.count({ where: { ...ownToday(worker.id), id: entryId, OR: [{ kind: { not: "REJECT" } }, { notes: REJECT_WAITING }] } }))) throw new Error(WRONG);
     return undoEntry(tx, user, entryId);
   });
 }

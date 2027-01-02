@@ -183,14 +183,33 @@ test('castings get a Hindi name by themselves, and the office can type another',
 
 test('worker history groups work by Indian day and adds the same work together', () => {
   const { dayWords, groupDays, isMonth, monthRange, monthWords } = load('src/lib/shopfloor/history');
-  const entry = (at, key, qty, section = 'MACHINING') => ({ at: new Date(at), key, qty, section, name: key, hindi: key, photoUrl: null });
-  const days = groupDays([entry('2026-12-31T18:45:00Z', 'a', 11), entry('2026-12-31T18:15:00Z', 'b', 7), entry('2026-12-31T09:00:00Z', 'a', 5), entry('2026-12-31T08:00:00Z', 'a', 20), entry('2026-12-31T07:00:00Z', 'a', 2, 'DRILLING')]);
-  assert.deepEqual(days.map(({ date, total, items }) => [date, total, items.map((item) => [item.key, item.section, item.qty])]), [
-    ['2027-01-01', 11, [['a', 'MACHINING', 11]]],
-    ['2026-12-31', 34, [['b', 'MACHINING', 7], ['a', 'MACHINING', 25], ['a', 'DRILLING', 2]]],
+  const entry = (at, key, qty, section = 'MACHINING', bad = false) => ({ at: new Date(at), key, qty, section, bad, name: key, hindi: key, photoUrl: null });
+  const days = groupDays([entry('2026-12-31T18:45:00Z', 'a', 11), entry('2026-12-31T18:15:00Z', 'b', 7), entry('2026-12-31T09:00:00Z', 'a', 5), entry('2026-12-31T08:00:00Z', 'a', 20), entry('2026-12-31T07:00:00Z', 'a', 2, 'DRILLING'), entry('2026-12-31T06:00:00Z', 'a', 3, 'MACHINING', true)]);
+  assert.deepEqual(days.map(({ date, total, bad, items }) => [date, total, bad, items.map((item) => [item.key, item.section, item.qty])]), [
+    ['2027-01-01', 11, 0, [['a', 'MACHINING', 11]]],
+    ['2026-12-31', 34, 3, [['b', 'MACHINING', 7], ['a', 'MACHINING', 25], ['a', 'DRILLING', 2], ['a', 'MACHINING', 3]]],
   ]);
   assert.deepEqual(Object.values(monthRange('2026-12')).map((date) => date.toISOString()), ['2026-11-30T18:30:00.000Z', '2026-12-31T18:30:00.000Z']);
   assert.deepEqual(['2026-12', '2026-13', '', null, ['2026-12']].map(isMonth), [true, false, false, false, false]);
   assert.deepEqual([...dayWords('2027-01-02')], ['शनिवार, 2 जनवरी', 'Saturday, 2 January']);
   assert.deepEqual([...monthWords('2027-01')], ['जनवरी 2027', 'January 2027']);
+});
+
+test('shares of a weight or an amount always add up', () => {
+  const { kg, money, shareOut } = load('src/lib/shopfloor/rules');
+  assert.deepEqual([...shareOut(10, [1, 1, 1], kg)], [3.333, 3.333, 3.334]);
+  assert.deepEqual([...shareOut(100, [2, 1], money)], [66.67, 33.33]);
+  assert.deepEqual([...shareOut(0, [2, 1], kg)], [0, 0]);
+  assert.deepEqual([...shareOut(4.5, [7], kg)], [4.5]);
+});
+
+test('a reported reject waits for the office, and its scrap metal is not counted as pieces', () => {
+  const { describeEntry } = load('src/lib/shopfloor/book');
+  const { REJECT_WAITING } = load('src/lib/shopfloor/rules');
+  const move = (qty, more) => ({ qty, castingMasterId: 'c', castingMaster: { castingItemName: 'Body' }, rawMaterial: null, fromPlace: 'NEW', fromWork: 'MACHINING', toPlace: null, toWork: null, reason: 'Crack', ...more });
+  const entry = { kind: 'REJECT', maker: null, notes: REJECT_WAITING, workerName: 'Ramesh', billNo: null, moves: [move(3), move(2, { fromWork: null })] };
+  assert.equal(describeEntry(entry).title, '5 bad Body reported');
+  const scrap = move(7.5, { castingMasterId: null, castingMaster: null, rawMaterial: { companyItemName: 'Scrap' }, fromPlace: null, toPlace: 'STOCK' });
+  assert.equal(describeEntry({ ...entry, notes: null, moves: [...entry.moves, scrap] }).title, '5 bad Body spoiled in shop');
+  assert.equal(describeEntry({ ...entry, notes: null, maker: { name: 'Foundry A' } }).title, '5 bad Body sent back to Foundry A');
 });

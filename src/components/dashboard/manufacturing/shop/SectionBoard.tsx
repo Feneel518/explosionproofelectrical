@@ -8,14 +8,15 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { countAction, doWorkAction, rejectCastingAction } from "@/lib/actions/dashboard/manufacturing/shop/shopActions";
 import { fmt } from "@/lib/shopfloor/format";
 import type { CastingInfo, Metal } from "@/lib/shopfloor/queries";
-import { cellKey, cellLabel, goingOn, kg, STEP_LABEL, stepsAt, WORK_PLACES, type Cell, type Place, type Step } from "@/lib/shopfloor/rules";
+import { cellKey, cellLabel, goingOn, kg, REJECT_REASONS, STEP_LABEL, stepsAt, WORK_PLACES, type Cell, type Place, type Step } from "@/lib/shopfloor/rules";
 import { Empty, Panel, Row, Rows } from "./Layout";
 import { ActionDialog, BigNumber, Choice, emptyExtra, ItemPicture, MoreDetails, MoreMenu, SaveButton, SearchBox, useSearch, useShopAction } from "./ui";
 
 export type FloorCasting = CastingInfo & { cells: Cell[]; makerIds: string[] };
 export type Shared = { makers: { id: string; name: string }[]; metals: Metal[]; workers: string[]; today: string; canWrite: boolean };
 export const STEP_ICON: Record<Step, typeof Drill> = { MACHINING: Settings2, DRILLING: Drill, PAINTING: PaintRoller };
-const REASONS = ["Blow hole", "Crack", "Wrong size", "Broken in work"];
+/** What the form for bad pieces needs to know about a casting. */
+export type BadCasting = Pick<FloorCasting, "usualWeightKg" | "makerIds">;
 
 const TABS: { key: string; title: string; places: Place[]; empty: string }[] = [
   { key: "work", title: "Machine & drill", places: WORK_PLACES, empty: "Nothing to machine or drill." },
@@ -81,9 +82,10 @@ export function CountPieces({ castingId, place, work, today, close }: { castingI
 }
 
 type Bad = { qty: string; weight: string; weightTouched: boolean; to: string; reason: string | null };
-function useBad(casting: FloorCasting, makers: Shared["makers"], metals: Metal[]) {
+/** `start` holds what a worker already reported. */
+export function useBad(casting: BadCasting, makers: Shared["makers"], metals: Metal[], start?: { qty: number; reason: string | null }) {
   const known = makers.filter((maker) => casting.makerIds.includes(maker.id));
-  const [bad, setBad] = React.useState<Bad>({ qty: "", weight: "", weightTouched: false, to: known.length === 1 ? `m:${known[0].id}` : "", reason: null });
+  const [bad, setBad] = React.useState<Bad>({ qty: start ? String(start.qty) : "", weight: "", weightTouched: false, to: known.length === 1 ? `m:${known[0].id}` : "", reason: start?.reason ?? null });
   const qty = Number(bad.qty || 0);
   const weight = bad.weightTouched ? bad.weight : casting.usualWeightKg && qty ? String(kg(casting.usualWeightKg * qty)) : "";
   const scrap = metals.find((metal) => /scrap/i.test(metal.name)) ?? null;
@@ -91,17 +93,18 @@ function useBad(casting: FloorCasting, makers: Shared["makers"], metals: Metal[]
   return { bad, setBad, weight, value, scrap, options: known.length ? known : makers };
 }
 
-function BadFields({ state: { bad, setBad, weight, scrap, options }, max }: { state: ReturnType<typeof useBad>; max: number }) {
+/** Without `max` the number is already settled. */
+export function BadFields({ state: { bad, setBad, weight, scrap, options }, max }: { state: ReturnType<typeof useBad>; max?: number }) {
   const set = (patch: Partial<Bad>) => setBad((now) => ({ ...now, ...patch }));
   return (
     <div className="space-y-5 rounded-lg bg-muted p-4">
-      <BigNumber label="Bad pieces" value={bad.qty} max={max} onChange={(qty) => set({ qty })} />
+      {max != null && <BigNumber label="Bad pieces" value={bad.qty} max={max} onChange={(qty) => set({ qty })} />}
       <Choice label="Where do they go?" value={bad.to || null} onChange={(to) => set({ to })} options={[
         ...options.map((maker) => ({ value: `m:${maker.id}`, label: `Back to ${maker.name}`, sub: "Bad casting" })),
         { value: "scrap", label: scrap ? `Our ${scrap.name}` : "Throw away", sub: "Spoiled in our shop" },
       ]} />
       <BigNumber label="Their weight" decimals unit="kg" value={weight} onChange={(value) => set({ weight: value, weightTouched: true })} hint={bad.weightTouched ? undefined : "Filled from the usual weight. Change it if you weighed them."} />
-      <Choice label="What is wrong?" value={bad.reason} onChange={(reason) => set({ reason })} options={REASONS.map((reason) => ({ value: reason, label: reason }))} />
+      <Choice label="What is wrong?" value={bad.reason} onChange={(reason) => set({ reason })} options={REJECT_REASONS.map((reason) => ({ value: reason, label: reason }))} />
     </div>
   );
 }

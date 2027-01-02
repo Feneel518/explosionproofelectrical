@@ -1,9 +1,10 @@
 import type { Section } from "./rules";
 
-export type HistoryItem = { key: string; name: string; hindi: string; photoUrl: string | null; section: Section; qty: number };
-export type HistoryDay = { date: string; total: number; items: HistoryItem[] };
+export type HistoryItem = { key: string; name: string; hindi: string; photoUrl: string | null; section: Section; qty: number; bad: boolean };
+/** `total` counts good pieces only, `bad` the rejected ones. */
+export type HistoryDay = { date: string; total: number; bad: number; items: HistoryItem[] };
 /** One month of a worker's own work, newest day first. `before` and `after` are the nearest months that have work. */
-export type WorkerHistory = { month: string; total: number; days: HistoryDay[]; before: string | null; after: string | null };
+export type WorkerHistory = { month: string; total: number; bad: number; days: HistoryDay[]; before: string | null; after: string | null };
 
 export const isMonth = (value: unknown): value is string => typeof value === "string" && /^20\d{2}-(0[1-9]|1[0-2])$/.test(value);
 export const dayOf = (at: Date) => at.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
@@ -18,10 +19,10 @@ export function groupDays(entries: (HistoryItem & { at: Date })[]): HistoryDay[]
   const days = new Map<string, HistoryDay>();
   for (const { at, ...item } of entries) {
     const date = dayOf(at);
-    const day = days.get(date) ?? { date, total: 0, items: [] };
+    const day = days.get(date) ?? { date, total: 0, bad: 0, items: [] };
     days.set(date, day);
-    day.total += item.qty;
-    const same = day.items.find((row) => row.key === item.key && row.section === item.section);
+    day[item.bad ? "bad" : "total"] += item.qty;
+    const same = day.items.find((row) => row.key === item.key && row.section === item.section && row.bad === item.bad);
     if (same) same.qty += item.qty; else day.items.push({ ...item });
   }
   return [...days.values()];

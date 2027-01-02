@@ -4,6 +4,7 @@ import { Boxes, Columns3, Drill, Factory, Hand, PackageCheck, PackageOpen, Paint
 import { EntryList } from "@/components/dashboard/manufacturing/shop/EntryList";
 import { Empty, FlowStrip, PageHeader, Panel, Row, Rows } from "@/components/dashboard/manufacturing/shop/Layout";
 import { MetalMoveDialog } from "@/components/dashboard/manufacturing/shop/MetalForms";
+import { RejectNotice } from "@/components/dashboard/manufacturing/shop/Rejects";
 import { Button } from "@/components/ui/button";
 import { hasPermission } from "@/lib/check/permissionPolicy";
 import { requirePagePermission } from "@/lib/check/permissions";
@@ -11,6 +12,7 @@ import { prisma } from "@/lib/prisma/db";
 import { entryInclude } from "@/lib/shopfloor/book";
 import { fmt, fmtKg, istToday } from "@/lib/shopfloor/format";
 import { getAssemblyJobs, getBuildables, getFloor, getMakerBalances, getMetals } from "@/lib/shopfloor/queries";
+import { countWaitingRejects } from "@/lib/shopfloor/rejects";
 import { canMake, kg, WORK_PLACES, type Place } from "@/lib/shopfloor/rules";
 import { liveVersion } from "@/lib/shopfloor/live";
 import { LiveRefresh } from "@/components/work/LiveRefresh";
@@ -22,9 +24,9 @@ const BASE = "/dashboard/manufacturing";
 export default async function ManufacturingPage() {
   const { user } = await requirePagePermission("production.read");
   const version = await liveVersion();
-  const [metals, balances, makers, floor, products, entries, jobs] = await Promise.all([
+  const [metals, balances, makers, floor, products, entries, jobs, bad] = await Promise.all([
     getMetals(), getMakerBalances(), prisma.castingMaker.findMany({ where: { isActive: true }, orderBy: { name: "asc" }, select: { id: true, name: true, kind: true } }),
-    getFloor(), getBuildables(), prisma.shopEntry.findMany({ orderBy: [{ date: "desc" }, { createdAt: "desc" }], take: 5, include: entryInclude }), getAssemblyJobs(),
+    getFloor(), getBuildables(), prisma.shopEntry.findMany({ orderBy: [{ date: "desc" }, { createdAt: "desc" }], take: 5, include: entryInclude }), getAssemblyJobs(), countWaitingRejects(),
   ]);
   const canWrite = hasPermission(user, "production.write");
   const pieces = [...floor.values()];
@@ -44,6 +46,8 @@ export default async function ManufacturingPage() {
           <Button asChild><Link href={`${BASE}/foundry?receive=1`}><PackageOpen />Castings came</Link></Button>
         </>}
       </PageHeader>
+
+      <RejectNotice count={bad} />
 
       {!started && (
         <Panel title="Set up first">

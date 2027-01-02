@@ -1,37 +1,20 @@
 "use client";
 
 import * as React from "react";
-import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, ArrowRight, CalendarDays, Check, ClipboardList, Delete, Hammer, Package, Search, Undo2 } from "lucide-react";
+import { useSearchParams } from "next/navigation";
+import { ArrowRight, CalendarDays, Check, ClipboardList, Hammer, Package, Search, ThumbsDown, Undo2 } from "lucide-react";
 
 import { reportDoneAction, sendOnAction, takeBackAction } from "@/lib/actions/work/workActions";
-import type { ShopResult } from "@/lib/shopfloor/ledger";
 import type { Section, Step } from "@/lib/shopfloor/rules";
 import type { DoneToday, Short, WorkItem } from "@/lib/shopfloor/workerWork";
 import { cn } from "@/lib/utils";
 import { History } from "./History";
 import { useLive } from "./LiveRefresh";
-import { Both, Name, Nothing, Photo, Picture, PRESS, Problem } from "./parts";
-import { SECTION_WORDS, type Words } from "./words";
-
-const NO_LINE = "इंटरनेट नहीं है। फिर से दबाओ। / No internet. Press again.";
-function useSave() {
-  const router = useRouter();
-  const [pending, start] = React.useTransition();
-  const [problem, setProblem] = React.useState<string | null>(null);
-  /** The line broke, so it may or may not have been saved. */
-  const [unsure, setUnsure] = React.useState(false);
-  const send = (work: () => Promise<ShopResult>, done: (result: ShopResult & { ok: true }) => void) => start(async () => {
-    setProblem(null);
-    try {
-      const result = await work();
-      setUnsure(false);
-      if (result.ok) done(result); else setProblem(result.message);
-      router.refresh();
-    } catch { setProblem(NO_LINE); setUnsure(true); }
-  });
-  return { pending, problem, unsure, send };
-}
+import { ItemTop, NumberBox, NumberPad } from "./pad";
+import { Both, Name, Nothing, Picture, PRESS, Problem } from "./parts";
+import { Reject } from "./Reject";
+import { useSave } from "./useSave";
+import { reasonWords, SECTION_WORDS, type Words } from "./words";
 
 type Tab = "mine" | "more" | "today" | "history";
 
@@ -43,7 +26,8 @@ export function WorkScreen({ version, name, section, items, today }: { version: 
   // The list changes after a save, so the open item is kept until the worker is finished with it.
   const [kept, setKept] = React.useState<WorkItem | null>(null);
   const item = open ? items.find((row) => row.key === open) ?? (kept?.key === open ? kept : null) : null;
-  const total = today.reduce((sum, row) => sum + row.qty, 0);
+  const sum = (rows: DoneToday[]) => rows.reduce((all, row) => all + row.qty, 0);
+  const total = sum(today.filter((row) => row.bad == null)), bad = sum(today.filter((row) => row.bad != null));
 
   // In the address, so the phone's back button closes the number pad instead of leaving.
   const show = (next: Tab) => { window.history.replaceState(null, "", `/work?tab=${next}`); window.scrollTo(0, 0); };
@@ -66,7 +50,7 @@ export function WorkScreen({ version, name, section, items, today }: { version: 
       <main className="flex-1 space-y-3 p-3 pb-28">
         {tab === "mine" && (mine.length ? mine.map((row) => <ItemButton key={row.key} item={row} pick={pick} />) : <Nothing words={["अभी कोई काम नहीं भेजा", "No work sent to you yet"]} action={{ words: ["और माल देखो", "See more items"], go: () => show("more") }} />)}
         {tab === "more" && <More items={items.filter((row) => !row.mine)} pick={pick} />}
-        {tab === "today" && <Today rows={today} total={total} />}
+        {tab === "today" && <Today rows={today} total={total} bad={bad} />}
         {tab === "history" && <History version={version} />}
       </main>
       <nav aria-label="Work" className="fixed inset-x-0 bottom-0 z-10 border-t border-black/10 bg-white pb-[env(safe-area-inset-bottom)]">
@@ -133,44 +117,37 @@ function Report({ item, gone, today, section, close }: { item: WorkItem; gone: b
   const [typed, setTyped] = React.useState("");
   const [id] = React.useState(() => crypto.randomUUID());
   const [saved, setSaved] = React.useState<{ qty: number; next: Next } | null>(null);
+  // Kept here, so going back and pressing again after a broken line never counts the bad pieces twice.
+  const [rejectId] = React.useState(() => crypto.randomUUID());
+  const [rejecting, setRejecting] = React.useState(false);
   const qty = Number(typed || 0);
   // After a broken line the number may already be counted, so it must be possible to press again. The list tells if it was saved.
   const found = unsure && !pending ? today.find((row) => row.id === id) : undefined;
   const max = pending || unsure ? null : gone ? 0 : item.max;
   const over = max != null && (qty > max || !max);
   const all = item.qty != null && item.max != null && !gone ? Math.min(item.qty, item.max) : null;
-  const key = "min-h-13 flex-1 rounded-xl border border-black/10 bg-white text-2xl font-bold tabular-nums shadow-sm disabled:opacity-40";
   const done = saved ?? found;
+  if (rejecting) return <Reject id={rejectId} item={item} section={section} start={typed} today={today} back={() => setRejecting(false)} close={close} />;
   if (done) return <Saved id={id} qty={done.qty} next={done.next} item={item} section={section} close={close} />;
   return (
-    <div className="mx-auto flex min-h-dvh max-w-xl flex-col gap-3 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-      <div className="flex items-start gap-3">
-        <div className="min-w-0 flex-1 space-y-2">
-          <button type="button" onClick={close} disabled={pending} className={cn(PRESS, "flex min-h-13 items-center gap-2 rounded-xl border border-black/10 bg-white px-3 pr-4")}><ArrowLeft className="size-6" aria-hidden="true" /><Both words={["वापस", "Back"]} className="text-left text-base font-bold" small="text-xs" /></button>
-          <h1><Name of={item} className="text-lg font-bold" /></h1>
-        </div>
-        <Photo of={item} />
-      </div>
+    <div className="mx-auto flex min-h-dvh max-w-xl flex-col gap-2.5 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+      <ItemTop of={item} back={close} disabled={pending} />
       <div className="flex items-stretch gap-3">
-        <div aria-live="polite" className={cn("flex min-h-22 min-w-0 flex-1 flex-col items-center justify-center rounded-2xl border-2 bg-white", over ? "border-[#b91c1c] text-[#b91c1c]" : "border-[#111827]")}>
-          {max === 0 ? null : typed ? <span className="text-5xl leading-none font-bold tabular-nums">{typed}</span> : <Both words={["कितने पीस?", "How many?"]} className="text-center text-xl font-bold text-[#4b5563]" small="text-sm" />}
-          {over && (max ? <span className="mt-1 text-base font-bold"><span lang="hi">सिर्फ {max} हैं</span> / Only {max}</span> : <Both words={["अब नहीं बचे", "None left now"]} className="text-center text-xl font-bold" small="text-sm" />)}
-        </div>
+        <NumberBox typed={typed} max={max} />
         {all != null && all > 0 && <button type="button" disabled={pending} onClick={() => setTyped(String(all))} className={cn(PRESS, "min-w-24 rounded-2xl border-2 border-[#111827] bg-white px-3 py-2 text-center")}><span className="block text-2xl font-bold tabular-nums">{all}</span><Both words={["सब", "All"]} className="text-base font-bold" small="text-xs" /></button>}
       </div>
       {item.missing.length > 0 && !problem && <p className="text-sm font-semibold text-[#b91c1c]"><span lang="hi">सामान कम है</span> / Parts short: {item.missing.map((part) => part.name).join(", ")}</p>}
       <Problem text={problem} />
-      <div className="flex min-h-0 flex-1 flex-col gap-2">
-        {[["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"], ["", "0", "x"]].map((row) => (
-          <div key={row.join()} className="flex min-h-0 flex-1 gap-2">{row.map((digit) => digit === "" ? <span key="none" className="flex-1" /> : digit === "x"
-            ? <button key={digit} type="button" aria-label="मिटाओ / Delete" disabled={pending || !typed} onClick={() => setTyped(typed.slice(0, -1))} className={cn(PRESS, key, "grid place-items-center")}><Delete className="size-7" aria-hidden="true" /></button>
-            : <button key={digit} type="button" disabled={pending} onClick={() => setTyped((now) => (now + digit).replace(/^0+/, "").slice(0, 5))} className={cn(PRESS, key)}>{digit}</button>)}</div>
-        ))}
+      <NumberPad typed={typed} setTyped={setTyped} disabled={pending} />
+      <div className="flex gap-3">
+        {/* In assembly the bad piece is a part, so it is chosen first and then counted. */}
+        <button type="button" disabled={pending || unsure || gone || (section !== "ASSEMBLY" && (!qty || over))} onClick={() => { setRejecting(true); window.scrollTo(0, 0); }}
+          className={cn(PRESS, "flex min-h-18 shrink-0 items-center justify-center gap-2 rounded-2xl bg-[#b91c1c] px-4 py-2 text-white disabled:bg-[#d1d5db] disabled:text-[#4b5563]")}><ThumbsDown className="size-6" aria-hidden="true" /><Both words={["खराब", "Reject"]} className="text-xl font-bold" small="text-sm" /></button>
+        <button type="button" disabled={pending || !qty || over} onClick={() => send(() => reportDoneAction({ id, key: item.key, qty }), (result) => setSaved({ qty: Number(result.message), next: result.next ?? [] }))}
+          className={cn(PRESS, "flex min-h-18 min-w-0 flex-1 items-center justify-center gap-2 rounded-2xl bg-[#15803d] px-3 py-2 text-white disabled:bg-[#d1d5db] disabled:text-[#4b5563]")}>
+          {pending ? <Both words={["रुको…", "Saving…"]} className="text-center text-2xl font-bold" small="text-sm" /> : <><Check className="size-8" strokeWidth={3} aria-hidden="true" /><Both words={[qty ? `${qty} हो गया` : "हो गया", qty ? `${qty} done` : "Done"]} className="text-2xl font-bold" small="text-sm" /></>}
+        </button>
       </div>
-      <button type="button" disabled={pending || !qty || over} onClick={() => send(() => reportDoneAction({ id, key: item.key, qty }), (result) => setSaved({ qty: Number(result.message), next: result.next ?? [] }))}
-        className={cn(PRESS, "flex min-h-18 items-center justify-center gap-3 rounded-2xl bg-[#15803d] px-4 py-2 text-white disabled:bg-[#d1d5db] disabled:text-[#4b5563]")}>
-        {pending ? <Both words={["रुको…", "Saving…"]} className="text-center text-2xl font-bold" small="text-sm" /> : <><Check className="size-8" strokeWidth={3} aria-hidden="true" /><Both words={[qty ? `${qty} हो गया` : "हो गया", qty ? `${qty} done` : "Done"]} className="text-2xl font-bold" small="text-sm" /></>}
-      </button>
     </div>
   );
 }
@@ -218,14 +195,22 @@ function Saved({ id, qty, next, item, section, close }: { id: string; qty: numbe
   );
 }
 
-function Today({ rows, total }: { rows: DoneToday[]; total: number }) {
+function Today({ rows, total, bad }: { rows: DoneToday[]; total: number; bad: number }) {
   if (!rows.length) return <Nothing words={["आज अभी कुछ नहीं किया", "Nothing done yet today"]} />;
   return (
     <>
-      <div className="flex items-center justify-between rounded-2xl bg-[#111827] p-4 text-white"><Both words={["आज कुल", "Total today"]} className="text-xl font-bold" small="text-sm" /><span className="text-4xl font-bold tabular-nums">{total}</span></div>
+      <div className="rounded-2xl bg-[#111827] p-4 text-white">
+        <div className="flex items-center justify-between"><Both words={["आज कुल", "Total today"]} className="text-xl font-bold" small="text-sm" /><span className="text-4xl font-bold tabular-nums">{total}</span></div>
+        {bad > 0 && <div className="mt-3 flex items-center justify-between border-t border-white/20 pt-3 text-[#fecaca]"><Both words={["खराब", "Rejected"]} className="text-lg font-bold" small="text-sm" /><span className="text-3xl font-bold tabular-nums">{bad}</span></div>}
+      </div>
       <ul className="space-y-3">{rows.map((row) => <DoneRow key={row.id} row={row} />)}</ul>
     </>
   );
+}
+
+function BadTag({ reason }: { reason: string }) {
+  const [hindi, english] = reasonWords(reason);
+  return <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#fee2e2] px-2 py-1 text-sm font-bold text-[#991b1b]"><ThumbsDown className="size-4 shrink-0" aria-hidden="true" /><span><span lang="hi">खराब{hindi && `: ${hindi}`}</span> / {english || "Reject"}</span></span>;
 }
 
 function DoneRow({ row }: { row: DoneToday }) {
@@ -234,16 +219,18 @@ function DoneRow({ row }: { row: DoneToday }) {
   const [sending, setSending] = React.useState(false);
   const next = row.next.filter(({ to }) => to !== row.sentTo);
   return (
-    <li className="space-y-3 rounded-2xl border border-black/10 bg-white p-3">
+    <li className={cn("space-y-3 rounded-2xl border bg-white p-3", row.bad != null ? "border-2 border-[#b91c1c]" : "border-black/10")}>
       <div className="flex items-center gap-3">
         <Picture name={row.name} photoUrl={row.photoUrl} className="size-28" />
         <span className="min-w-0 flex-1 space-y-1">
-          <span className="block text-4xl leading-none font-bold tabular-nums">{row.qty}</span>
+          <span className={cn("block text-4xl leading-none font-bold tabular-nums", row.bad != null && "text-[#b91c1c]")}>{row.qty}</span>
           <Name of={row} className="text-lg font-semibold" /><span className="block text-sm font-medium text-[#4b5563]">{row.time}</span>
+          {row.bad != null && <BadTag reason={row.bad} />}
           {row.sentTo && <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#dbeafe] px-2 py-1 text-sm font-bold text-[#1e40af]"><ArrowRight className="size-4" strokeWidth={3} aria-hidden="true" /><span><span lang="hi">{SECTION_WORDS[row.sentTo][0]}</span> / {SECTION_WORDS[row.sentTo][1]}</span></span>}
         </span>
       </div>
-      {!sure && !sending && <div className="flex gap-2">
+      {row.decided && <p className="rounded-xl bg-[#f3f4f6] p-3 text-base font-semibold text-[#374151]"><span lang="hi">ऑफिस ने देख लिया</span> / The office has seen this</p>}
+      {!sure && !sending && !row.decided && <div className="flex gap-2">
         <button type="button" onClick={() => setSure(true)} className={cn(PRESS, "min-h-14 flex-1 rounded-xl border border-black/20 px-3 text-center")}><Both words={["वापस लो", "Undo"]} className="text-lg font-bold" small="text-xs" /></button>
         {next.length > 0 && !row.sentTo && <button type="button" onClick={() => setSending(true)} className={cn(PRESS, "flex min-h-14 flex-1 items-center justify-center gap-3 rounded-xl bg-[#1d4ed8] text-white")}><Both words={["आगे भेजो", "Send on"]} className="text-lg font-bold" small="text-xs" /><ArrowRight className="size-6" strokeWidth={3} aria-hidden="true" /></button>}
       </div>}

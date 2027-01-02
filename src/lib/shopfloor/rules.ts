@@ -14,6 +14,13 @@ export const WORK_PLACES: Place[] = ["NEW", "MACHINED", "DRILLED", "PAINTED", "M
 export const FLOOR_PLACES: Place[] = [...WORK_PLACES, "PAINT"];
 /** Places where pieces can be counted or rejected. Pieces in assembly belong to a product, so they are started, finished or put back instead. */
 export const COUNT_PLACES: Place[] = [...FLOOR_PLACES, "STOCK"];
+/** What can be wrong with a bad piece. Saved in English; the phones show it in Hindi too. */
+export const REJECT_REASONS = ["Blow hole", "Crack", "Wrong size", "Broken in work", "Something else"] as const;
+export type RejectReason = (typeof REJECT_REASONS)[number];
+/** The note on bad pieces a worker reported, until the office says where they go. */
+export const REJECT_WAITING = "Waiting for the office";
+/** The note once the office has said so. It tells these apart from bad pieces the office entered itself. */
+export const REJECT_DECIDED = "Reported from the phone";
 /** Castings counted in one entry. */
 export const COUNT_MANY_MAX = 100;
 export const STEP_LABEL: Record<Step, string> = { MACHINING: "Machining", DRILLING: "Drilling", PAINTING: "Painting" };
@@ -116,6 +123,13 @@ export function sendOptions(pieces: { place: Place | null; qty: number }[], step
 export function takeFrom<T extends { qty: number }>(cells: T[], qty: number): T[] {
   let left = qty;
   return cells.flatMap((cell) => { const take = Math.min(cell.qty, left); left -= take; return take > 0 ? [{ ...cell, qty: take }] : []; });
+}
+
+/** Splits a weight or an amount by pieces. The last part takes the rounding, so the parts always add up. */
+export function shareOut(total: number, qtys: number[], round: (value: number) => number): number[] {
+  const all = qtys.reduce((sum, qty) => sum + qty, 0);
+  let left = total;
+  return qtys.map((qty, index) => { const part = index === qtys.length - 1 ? round(left) : round((total * qty) / all); left -= part; return part; });
 }
 
 /** The same pieces after some move from one group to another. An empty target takes them off the floor. */

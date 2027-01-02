@@ -1,7 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { catalogItemTitle } from "@/lib/products/catalogNames";
 import { fmt, fmtKg } from "./format";
-import { cellLabel, goingOn, stepNames, type Step } from "./rules";
+import { cellLabel, goingOn, REJECT_WAITING, stepNames, type Step } from "./rules";
 
 export const entryInclude = {
   maker: { select: { name: true } },
@@ -17,7 +17,7 @@ export function describeEntry(entry: BookEntry): { title: string; detail: string
   const metal = move?.rawMaterial?.companyItemName ?? "Metal";
   const who = entry.maker?.name ?? "";
   // Work can be taken from several places at once.
-  const qty = entry.moves.reduce((sum, row) => sum + (entry.kind === "WORK" || row === move ? Number(row.qty) : 0), 0);
+  const qty = entry.moves.reduce((sum, row) => sum + (entry.kind === "WORK" || (entry.kind === "REJECT" && row.castingMasterId) || row === move ? Number(row.qty) : 0), 0);
   const product = `${entry.qty} ${entry.variant ? catalogItemTitle(entry.variant.product, entry.variant) : "products"}`;
   const more = [entry.workerName, entry.billNo && `Bill ${entry.billNo}`, entry.notes].filter(Boolean).join(" · ");
   const text = (title: string, ...detail: (string | null | undefined | false)[]) => ({ title, detail: [...detail, more].filter(Boolean).join(" · ") });
@@ -34,7 +34,7 @@ export function describeEntry(entry: BookEntry): { title: string; detail: string
     case "WORK_START": return steps.length ? text(upper(`${stepNames(steps)} marked not done: ${fmt(qty)} ${casting}`))
       : text(going ? upper(`${stepNames([going])} started: ${fmt(qty)} ${casting}`) : `Taken back from ${stepNames(move.fromWork ? [move.fromWork] : [])}: ${fmt(qty)} ${casting}`);
     case "REJECT": return move.castingMasterId
-      ? text(`${fmt(qty)} bad ${casting} ${who ? `sent back to ${who}` : "spoiled in shop"}`, move.fromPlace && `from ${cellLabel({ place: move.fromPlace, work: move.fromWork })}`, move.reason)
+      ? text(`${fmt(qty)} bad ${casting} ${who ? `sent back to ${who}` : entry.notes === REJECT_WAITING ? "reported" : "spoiled in shop"}`, move.fromPlace && `from ${cellLabel({ place: move.fromPlace, work: move.fromWork })}`, move.reason)
       : text(`${fmt(qty)} damaged ${metal}`, move.reason);
     case "ASSEMBLY": return text(`Assembled ${product}`);
     case "ASSEMBLY_START": return text(`Started assembling ${product}`);

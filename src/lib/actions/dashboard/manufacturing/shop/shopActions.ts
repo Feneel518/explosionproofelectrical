@@ -3,9 +3,9 @@
 import { requirePermission } from "@/lib/check/permissions";
 import { getUntrackedStockIds } from "@/lib/helpers/inventory/stockTracking";
 import { withHindi } from "@/lib/shopfloor/hindiName";
-import { leaveAssembly, neededParts, num, piecesAt, runShop, save, startCounting, takeParts, text, undoEntry, type EntryInfo, type Move, type ShopResult as Result, type Tx, type User } from "@/lib/shopfloor/ledger";
+import { checkAvailable, leaveAssembly, neededParts, num, piecesAt, postStock, runShop, save, startCounting, takeParts, text, undoEntry, type EntryInfo, type Move, type ShopResult as Result, type Tx, type User } from "@/lib/shopfloor/ledger";
 import { getCells, getInAssembly, getLastTerms, getMakerBalances } from "@/lib/shopfloor/queries";
-import { afterJalan, castingAmount, COUNT_MANY_MAX, COUNT_PLACES, doneAt, goingOn, kg, neededSteps, nextPlace, placeFor, placeWith, stepNames, STEPS, stepsAt, type CastingTerms, type MakerKind, type Place, type RateBasis, type Step } from "@/lib/shopfloor/rules";
+import { afterJalan, castingAmount, COUNT_MANY_MAX, COUNT_PLACES, doneAt, goingOn, kg, money, neededSteps, nextPlace, placeFor, placeWith, REJECT_DECIDED, REJECT_WAITING, shareOut, stepNames, STEPS, stepsAt, type CastingTerms, type MakerKind, type Place, type RateBasis, type Step } from "@/lib/shopfloor/rules";
 
 export type ShopResult = Result;
 const MAX = 1_000_000;
@@ -134,27 +134,74 @@ export async function receiveCastingsAction(input: EntryInfo & { makerId: string
 
 type RejectTo = { to: "MAKER"; makerId: string } | { to: "SCRAP"; rawMaterialId: string | null };
 
-async function saveReject(tx: Tx, user: User, info: EntryInfo, input: { castingMasterId: string; place: Place; work?: Step | null; qty: number; weightKg: number; reason?: string | null } & RejectTo) {
-  const casting = await activeCasting(tx, input.castingMasterId);
-  if (!COUNT_PLACES.includes(input.place)) throw new Error("Choose where the bad pieces are.");
-  const qty = pieces(input.qty, "the bad pieces");
-  const reason = text(input.reason, 200);
+type RejectInput = { weightKg: number; reason?: string | null } & RejectTo;
+
+/** What bad pieces do to the maker's bill and metal, or to our scrap. */
+async function rejectTerms(tx: Tx, casting: { id: string; castingItemName: string }, qty: number, input: RejectInput) {
   if (input.to === "MAKER") {
     const maker = await activeMaker(tx, input.makerId);
     const last = (await getLastTerms(tx, { makerId: maker.id, castingMasterId: casting.id })).get(`${maker.id}:${casting.id}`);
     const terms = last ?? { ownMaterial: maker.kind === "VENDOR", rateBasis: maker.rateBasis, rate: Number(maker.defaultRate), materialRatePerKg: 0 };
     const weightKg = weight(input.weightKg, "the weight of the bad pieces", terms.ownMaterial && terms.rateBasis === "PIECE");
-    const { total } = castingAmount(qty, weightKg, terms);
-    return save(tx, user, "REJECT", { ...info, makerId: maker.id, note: `${casting.castingItemName} sent back to ${maker.name}` }, [
-      { castingMasterId: casting.id, fromPlace: input.place, fromWork: input.work ?? null, qty, weightKg: weightKg || null, accountKg: terms.ownMaterial ? 0 : weightKg, ...terms, amount: total ? -total : 0, reason },
-    ]);
+    return { maker, terms, weightKg, amount: castingAmount(qty, weightKg, terms).total, scrap: null };
   }
   const scrap = input.rawMaterialId ? await metal(tx, input.rawMaterialId) : null;
-  const weightKg = weight(input.weightKg, "the weight of the bad pieces", !scrap);
-  return save(tx, user, "REJECT", { ...info, note: `${casting.castingItemName} rejected in the shop` }, [
-    { castingMasterId: casting.id, fromPlace: input.place, fromWork: input.work ?? null, qty, weightKg: weightKg || null, reason },
+  return { maker: null, terms: null, weightKg: weight(input.weightKg, "the weight of the bad pieces", !scrap), amount: 0, scrap };
+}
+
+async function saveReject(tx: Tx, user: User, info: EntryInfo, input: { castingMasterId: string; place: Place; work?: Step | null; qty: number } & RejectInput) {
+  const casting = await activeCasting(tx, input.castingMasterId);
+  if (!COUNT_PLACES.includes(input.place)) throw new Error("Choose where the bad pieces are.");
+  const qty = pieces(input.qty, "the bad pieces");
+  const { maker, terms, weightKg, amount, scrap } = await rejectTerms(tx, casting, qty, input);
+  return save(tx, user, "REJECT", { ...info, makerId: maker?.id, note: maker ? `${casting.castingItemName} sent back to ${maker.name}` : `${casting.castingItemName} rejected in the shop` }, [
+    { castingMasterId: casting.id, fromPlace: input.place, fromWork: input.work ?? null, qty, weightKg: weightKg || null, ...(terms && { ...terms, accountKg: terms.ownMaterial ? 0 : weightKg, amount: amount ? -amount : 0 }), reason: text(input.reason, 200) },
     ...(scrap ? [{ rawMaterialId: scrap.id, toPlace: "STOCK" as const, qty: weightKg, weightKg }] : []),
   ]);
+}
+
+/** The office's answer to bad pieces a worker reported: back to the maker, or spoiled by us. The pieces already left the floor when they were reported. */
+export async function decideRejectAction({ entryId, ...input }: { entryId: string } & RejectInput): Promise<ShopResult> {
+  return run(async (tx, user) => {
+    const entry = typeof entryId === "string" ? await tx.shopEntry.findFirst({ where: { id: entryId, kind: "REJECT", notes: REJECT_WAITING, undoneAt: null }, include: { moves: { orderBy: { sortOrder: "asc" }, include: { castingMaster: { select: { id: true, castingItemName: true } } } } } }) : null;
+    if (!entry) throw new Error("These were already decided, or the worker took them back.");
+    const casting = entry.moves[0].castingMaster, reason = text(input.reason, 200);
+    // A bought part has no foundry and no metal: it is only written off.
+    if (!casting) {
+      if (input.to !== "SCRAP") throw new Error("Choose where the bad pieces go.");
+      await tx.shopEntry.update({ where: { id: entry.id }, data: { notes: REJECT_DECIDED, moves: { updateMany: { where: {}, data: { reason } } } } });
+      return { entryId: entry.id, message: "Written off." };
+    }
+    const qtys = entry.moves.map((move) => Number(move.qty)), qty = qtys.reduce((sum, row) => sum + row, 0);
+    const { maker, terms, weightKg, amount, scrap } = await rejectTerms(tx, casting, qty, input);
+    const weights = shareOut(weightKg, qtys, kg), amounts = shareOut(amount, qtys, money);
+    for (const [index, move] of entry.moves.entries()) {
+      await tx.shopMove.update({ where: { id: move.id }, data: { reason, weightKg: weights[index] || null, ...(terms && { ...terms, accountKg: terms.ownMaterial ? 0 : weights[index], amount: amounts[index] ? -amounts[index] : 0 }) } });
+    }
+    const date = new Date();
+    // He is charged on the day it is decided, so a month that is already settled with him does not change.
+    await tx.shopEntry.update({ where: { id: entry.id }, data: { notes: REJECT_DECIDED, ...(maker && { makerId: maker.id, date }) } });
+    if (scrap) {
+      const move: Move = { rawMaterialId: scrap.id, toPlace: "STOCK", qty: weightKg, weightKg, sortOrder: entry.moves.length };
+      await startCounting(tx, [move]);
+      await tx.shopMove.create({ data: { ...move, entryId: entry.id } });
+      await postStock(tx, { id: entry.id, kind: entry.kind, label: `Shop ${entry.entryNo}`, variantId: null, qty: null, date, actor: entry.workerName, note: `${casting.castingItemName} rejected in the shop` }, [move], user);
+    }
+    return { entryId: entry.id, message: maker ? `${num(qty)} sent back to ${maker.name}.` : scrap ? `${num(weightKg)} kg added to ${scrap.name}.` : "Written off." };
+  });
+}
+
+/** Undoing what the office decided about a worker's bad pieces only takes that answer back: they are still bad, and wait again. Null for any other entry. */
+async function reopenReject(tx: Tx, user: User, entryId: string) {
+  const entry = await tx.shopEntry.findFirst({ where: { id: entryId, kind: "REJECT", notes: REJECT_DECIDED, undoneAt: null }, include: { moves: true } });
+  if (!entry) return null;
+  const scrap = entry.moves.flatMap(({ id, rawMaterialId, toPlace, qty }) => (toPlace ? [{ id, rawMaterialId, toPlace, qty: Number(qty) }] : []));
+  await checkAvailable(tx, scrap.map((move) => ({ ...move, fromPlace: move.toPlace })), true);
+  await postStock(tx, { id: entry.id, kind: entry.kind, label: `Shop ${entry.entryNo}`, variantId: null, qty: null, date: new Date(), actor: user.email ?? user.name ?? null, note: `entry ${entry.entryNo}` }, scrap, user, true);
+  await tx.shopMove.deleteMany({ where: { id: { in: scrap.map((move) => move.id) } } });
+  await tx.shopMove.updateMany({ where: { entryId: entry.id }, data: { weightKg: null, accountKg: 0, ownMaterial: false, rateBasis: null, rate: null, materialRatePerKg: null, amount: 0 } });
+  await tx.shopEntry.update({ where: { id: entry.id }, data: { notes: REJECT_WAITING, makerId: null, date: entry.createdAt } });
+  return { message: "Waiting in Bad pieces again." };
 }
 
 /**
@@ -361,7 +408,7 @@ export async function putBackAssemblyAction(input: AssemblyInput): Promise<ShopR
 // ---------------------------------------------------------------- Undo
 
 export async function undoEntryAction(entryId: string): Promise<ShopResult> {
-  return run((tx, user) => undoEntry(tx, user, entryId));
+  return run(async (tx, user) => (await reopenReject(tx, user, entryId)) ?? undoEntry(tx, user, entryId));
 }
 
 // ---------------------------------------------------------------- Setup

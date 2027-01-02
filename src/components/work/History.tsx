@@ -44,6 +44,7 @@ export function History({ version }: { version: string }) {
         <div className="min-w-0 flex-1 text-center" aria-live="polite">
           <h2><Both words={monthWords(data.month)} className="text-xl font-bold" small="text-sm" /></h2>
           <p className="mt-1"><span className="text-4xl leading-tight font-bold tabular-nums">{data.total}</span> <span className="text-sm font-medium"><span lang="hi">पीस</span> / pcs</span></p>
+          {data.bad > 0 && <p className="text-base font-bold text-[#fecaca]"><span lang="hi">खराब</span> / Rejected: <span className="tabular-nums">{data.bad}</span></p>}
         </div>
         <button type="button" aria-label="अगला महीना / Later month" disabled={!after || waiting} onClick={() => after && go(after)} className={arrow}><ChevronRight className="size-9" aria-hidden="true" /></button>
       </div>
@@ -55,13 +56,13 @@ export function History({ version }: { version: string }) {
             <section key={day.date} aria-label={english} className="overflow-hidden rounded-2xl border border-black/10 bg-white">
               <div className="flex items-center justify-between gap-3 bg-[#dcfce7] px-4 py-3 text-[#14532d]">
                 <h3><Both words={day.date === today ? [`आज, ${hindi}`, `Today, ${english}`] : [hindi, english]} className="text-xl font-bold" small="text-sm" /></h3>
-                <p className="shrink-0 text-3xl font-bold tabular-nums">{day.total}</p>
+                <p className="shrink-0 text-right text-3xl leading-none font-bold tabular-nums">{day.total}{day.bad > 0 && <span className="mt-1 block text-sm text-[#991b1b]"><span lang="hi">खराब</span> / Reject {day.bad}</span>}</p>
               </div>
               <ul className="divide-y divide-black/10">{day.items.map((item) => (
-                <li key={`${item.section}:${item.key}`} className="flex items-center gap-3 p-3">
+                <li key={`${item.section}:${item.key}:${item.bad}`} className="flex items-center gap-3 p-3">
                   <Picture name={item.name} photoUrl={item.photoUrl} className="size-24 text-2xl" />
-                  <Name of={item} className="min-w-0 flex-1 text-lg font-semibold" />
-                  <span className="shrink-0 text-3xl font-bold tabular-nums">{item.qty}</span>
+                  <span className="min-w-0 flex-1"><Name of={item} className="text-lg font-semibold" />{item.bad && <span className="mt-1 inline-block rounded-lg bg-[#fee2e2] px-2 py-0.5 text-sm font-bold text-[#991b1b]"><span lang="hi">खराब</span> / Reject</span>}</span>
+                  <span className={cn("shrink-0 text-3xl font-bold tabular-nums", item.bad && "text-[#b91c1c]")}>{item.qty}</span>
                 </li>
               ))}</ul>
             </section>

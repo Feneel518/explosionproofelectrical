@@ -488,7 +488,7 @@ export default function CastingJobForm({
                 </Select>
                 {workers.length === 0 && workerType !== "JOB_WORK" ? (
                   <p className="text-xs text-destructive">
-                    Add an active worker under Casting workers → Workers first.
+                    Add an active worker under Foundry & die holders → Old records → Casting workers first.
                   </p>
                 ) : null}
               </div>

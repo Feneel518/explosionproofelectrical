@@ -5,7 +5,6 @@ import {
   BookOpen,
   Factory,
   Globe,
-  HardHat,
   Package,
   ShoppingCart,
   TrendingUp,
@@ -132,16 +131,8 @@ const data: { navMain: NavigationGroup[] } = {
           url: "/dashboard/manufacturing/workers",
         },
         {
-          title: "Old casting jobs",
-          url: "/dashboard/manufacturing/casting-jobs",
-        },
-        {
           title: "Production planning",
           url: "/dashboard/manufacturing/planning",
-        },
-        {
-          title: "Material issues",
-          url: "/dashboard/manufacturing/material-issues",
         },
         {
           title: "Parts lists (BOM)",
@@ -167,6 +158,10 @@ const data: { navMain: NavigationGroup[] } = {
           url: "/dashboard/inventory/movements",
         },
         {
+          title: "Material issues",
+          url: "/dashboard/manufacturing/material-issues",
+        },
+        {
           title: "Material returns",
           url: "/dashboard/inventory/returns",
         },
@@ -182,16 +177,6 @@ const data: { navMain: NavigationGroup[] } = {
           title: "Go-live setup",
           url: "/dashboard/inventory/go-live",
         },
-      ],
-    },
-    {
-      title: "Casting workers",
-      section: "People & payroll",
-      icon: HardHat,
-      items: [
-        { title: "Workers", url: "/dashboard/casting-workers" },
-        { title: "Material ledger", url: "/dashboard/manufacturing/worker-ledger" },
-        { title: "Monthly payroll", url: "/dashboard/contractors/payouts?workforce=casting" },
       ],
     },
     {

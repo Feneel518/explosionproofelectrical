@@ -13,6 +13,14 @@ import { MAKER_LABEL } from "@/lib/shopfloor/rules";
 
 export const dynamic = "force-dynamic";
 
+// From before the shop book. Not in the menu, kept for past jobs and their pay.
+const OLD_RECORDS = [
+  { label: "Casting jobs", href: "/dashboard/manufacturing/casting-jobs", permission: "production.read" },
+  { label: "Casting workers", href: "/dashboard/casting-workers", permission: "production.read" },
+  { label: "Material ledger", href: "/dashboard/manufacturing/worker-ledger", permission: "production.read" },
+  { label: "Casting payroll", href: "/dashboard/contractors/payouts?workforce=casting", permission: "accounts.read" },
+] as const;
+
 export default async function FoundryPage({ searchParams }: { searchParams: Promise<{ receive?: string }> }) {
   const { user } = await requirePagePermission("production.read");
   const { receive } = await searchParams;
@@ -42,6 +50,14 @@ export default async function FoundryPage({ searchParams }: { searchParams: Prom
           );
         })}</Rows> : <Empty>Add your foundry men, die holders and casting vendors.</Empty>}
       </Panel>
+      {!receive && (
+        <nav aria-label="Old casting records" className="flex flex-wrap gap-x-4 gap-y-2 text-sm text-muted-foreground">
+          <span>Old records:</span>
+          {OLD_RECORDS.filter((row) => hasPermission(user, row.permission)).map((row) => (
+            <Link key={row.href} href={row.href} className="underline underline-offset-4 hover:text-foreground">{row.label}</Link>
+          ))}
+        </nav>
+      )}
     </div>
   );
 }

@@ -7,7 +7,7 @@
 3. Save the physical opening count on each raw-material detail page, including materials counted at zero. This activates the material for issue.
 4. Create company recipients under **Master → Inventory Employees**.
 5. Record inward only through a GRN. Finalizing a post-go-live GRN posts an `IN` ledger movement and activates new materials automatically.
-6. Record outward through **Manufacturing → Material Issues**. Only inventory-active materials appear; internal issues require an active employee and cannot exceed on-hand stock.
+6. Record outward through **Inventory → Material issues**. Only inventory-active materials appear; internal issues require an active employee and cannot exceed on-hand stock.
 7. Record unused material through **Inventory → Material Returns** against the original issue.
    - Reusable material posts `RETURN_IN` and increases usable stock.
    - Damaged and scrap material remain traceable but do not increase usable stock.
@@ -18,7 +18,7 @@
 Purchasing, casting, stock and BOM pages are in the sidebar. For making products, see [manufacturing](shop-floor.md).
 
 - On a finalized purchase order, choose **Create GRN** and record the actual weighed quantity. After a partial receipt, the PO shows the received and outstanding quantities. The next draft starts with the outstanding balance. **Continue GRN** reopens an existing draft.
-- For foundry men, die holders and casting vendors, use **Manufacturing → Foundry & die holders**. The older casting jobs stay available at `/dashboard/manufacturing/casting-jobs` until they are closed.
+- For foundry men, die holders and casting vendors, use **Manufacturing → Foundry & die holders**. The older casting jobs are no longer in the menu. Open them from **Old records** at the bottom of that page.
 
 GRNs dated before the configured go-live date are blocked from stock posting. Retain those documents as historical purchase records outside the live stock ledger so their quantities are not counted twice.
 

@@ -46,7 +46,7 @@ Everything is under **Manufacturing** in the menu. The Overview shows where all 
 
 - **Limited stock counting** (Superadmin → Inventory tracking): a metal is counted once it is added in Metal godown, and a casting from its first shop entry. Other parts not being counted never hold up assembly and are not deducted.
 
-The older casting jobs remain at `/dashboard/manufacturing/casting-jobs`. Use one system for each foundry man, because casting jobs feed payroll and this bill does not.
+The older casting jobs, casting workers, material ledger and casting payroll are not in the menu. Open them from **Old records** at the bottom of **Foundry & die holders**. Use one system for each foundry man, because casting jobs feed payroll and this bill does not.
 
 ## Rollout
 

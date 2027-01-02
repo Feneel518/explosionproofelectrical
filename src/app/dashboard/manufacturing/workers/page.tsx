@@ -1,4 +1,5 @@
-import { Plus } from "lucide-react";
+import Link from "next/link";
+import { CalendarDays, Plus } from "lucide-react";
 
 import { Empty, PageHeader, Panel, Row, Rows } from "@/components/dashboard/manufacturing/shop/Layout";
 import { WorkerDialog, WorkerLink, WorkerMenu } from "@/components/dashboard/manufacturing/shop/Workers";
@@ -27,9 +28,9 @@ export default async function WorkersPage() {
       </PageHeader>
       <Panel>
         {workers.length ? <Rows>{workers.map((worker) => (
-          <Row key={worker.id} className={worker.active ? undefined : "opacity-60"} title={worker.name} note={`${SECTION_WORDS[worker.section][1]}${worker.active ? "" : ", stopped"}`}
-            figure={fmt(today.get(worker.id) ?? 0)} figureNote="pieces today" actionsClass="sm:w-[26rem]"
-            actions={<>{worker.active && <WorkerLink worker={worker} />}<WorkerMenu worker={worker} /></>} />
+          <Row key={worker.id} className={worker.active ? undefined : "opacity-60"} title={<Link href={`/dashboard/manufacturing/workers/${worker.id}`} className="underline-offset-4 hover:underline">{worker.name}</Link>} note={`${SECTION_WORDS[worker.section][1]}${worker.active ? "" : ", stopped"}`}
+            figure={fmt(today.get(worker.id) ?? 0)} figureNote="pieces today" actionsClass="flex-wrap sm:w-[34rem] sm:flex-nowrap"
+            actions={<><Button asChild variant="outline" className="h-11 basis-full sm:basis-auto"><Link href={`/dashboard/manufacturing/workers/${worker.id}`} aria-label={`What ${worker.name} has done`}><CalendarDays />History</Link></Button>{worker.active && <WorkerLink worker={worker} />}<WorkerMenu worker={worker} /></>} />
         ))}</Rows> : <Empty>Add your machining, drilling, painting and assembly people, then send each one their link.</Empty>}
       </Panel>
     </div>

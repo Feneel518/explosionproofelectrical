@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ItemImage } from "@/components/work/ItemImage";
 import { undoEntryAction, type ShopResult } from "@/lib/actions/dashboard/manufacturing/shop/shopActions";
 import { cn } from "@/lib/utils";
 
@@ -39,10 +40,7 @@ export function useShopAction() {
 
 /** The photo, or the first letters until one is uploaded. */
 export function ItemPicture({ name, photoUrl, className }: { name: string; photoUrl?: string | null; className?: string }) {
-  if (photoUrl) {
-    // eslint-disable-next-line @next/next/no-img-element
-    return <img src={photoUrl} alt="" className={cn("size-11 shrink-0 rounded-lg bg-white object-contain", className)} />;
-  }
+  if (photoUrl) return <ItemImage src={photoUrl} width={96} className={cn("size-11 shrink-0 rounded-lg bg-white object-contain", className)} />;
   return (
     <span aria-hidden="true" className={cn("grid size-11 shrink-0 place-items-center rounded-lg bg-muted text-xs font-medium text-muted-foreground uppercase", className)}>
       {name.split(/\s+/).slice(0, 2).map((word) => word[0]).join("")}
@@ -187,6 +185,6 @@ export function UndoButton({ entryId, label }: { entryId: string; label: string 
   );
 }
 
-export function PrintButton() {
-  return <Button variant="outline" onClick={() => window.print()}>Print bill</Button>;
+export function PrintButton({ label = "Print bill" }: { label?: string }) {
+  return <Button variant="outline" onClick={() => window.print()}>{label}</Button>;
 }

@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { addPartToProductsAction, saveCastingSetupAction } from "@/lib/actions/dashboard/manufacturing/shop/shopActions";
 import type { CastingInfo } from "@/lib/shopfloor/queries";
 import { COUNT_PLACES, PLACE_LABEL, type Place } from "@/lib/shopfloor/rules";
+import { SHOP_PHOTO } from "@/lib/uploadthing/shrinkImage";
 import { CountPieces } from "./SectionBoard";
 import { ActionDialog, BigNumber, Choice, MoreMenu, SaveButton, useShopAction, type Opener } from "./ui";
 
@@ -24,7 +25,7 @@ function CastingSetupForm({ casting, close }: { casting: CastingInfo; close: () 
   const [photoUrl, setPhotoUrl] = React.useState(casting.photoUrl);
   return (
     <form className="space-y-5" onSubmit={(event) => { event.preventDefault(); run(() => saveCastingSetupAction({ castingMasterId: casting.id, ...needs, standardWeightKg: weight ? Number(weight) : null, photoUrl, hindi }), close); }}>
-      <FileUpload endpoint="productImage" kind="IMAGE" label="Photo" value={photoUrl ? [{ kind: "IMAGE", url: photoUrl, title: casting.name }] : []} onChange={(files) => setPhotoUrl(files.at(-1)?.url ?? null)} />
+      <FileUpload endpoint="productImage" kind="IMAGE" imageLimit={SHOP_PHOTO} label="Photo" hint="Made small by itself before it is saved. Workers see it large on their phones." value={photoUrl ? [{ kind: "IMAGE", url: photoUrl, title: casting.name }] : []} onChange={(files) => setPhotoUrl(files.at(-1)?.url ?? null)} />
       <label className="block space-y-2">
         <span className="text-sm font-medium">Hindi name</span>
         <Input lang="hi" value={hindi} maxLength={120} onChange={(event) => setHindi(event.target.value)} className="h-12 text-base" />

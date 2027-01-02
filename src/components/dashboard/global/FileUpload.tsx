@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { ProductMediaKind } from "@prisma/client";
+import { shrinkImage, type ImageLimit } from "@/lib/uploadthing/shrinkImage";
 import PdfPreviewCard from "./PDFPreviewCard";
 
 type MediaItem = {
@@ -34,61 +35,9 @@ type FileUploadProps = {
   className?: string;
   /** Let the user name each photo and choose which one comes first. */
   editPhotos?: boolean;
+  /** How small photos are made before uploading. */
+  imageLimit?: ImageLimit;
 };
-
-const MAX_IMAGE_DIMENSION = 1600;
-const WEBP_QUALITY = 0.82;
-
-async function optimizeImageForUpload(file: File): Promise<File> {
-  // Leave non-raster files untouched: PDFs are technical documents, SVGs need
-  // their vectors preserved, and converting animated GIFs would flatten them.
-  if (
-    !file.type.startsWith("image/") ||
-    file.type === "image/svg+xml" ||
-    file.type === "image/gif"
-  ) {
-    return file;
-  }
-
-  const objectUrl = URL.createObjectURL(file);
-  try {
-    const image = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const nextImage = new window.Image();
-      nextImage.onload = () => resolve(nextImage);
-      nextImage.onerror = reject;
-      nextImage.src = objectUrl;
-    });
-    const scale = Math.min(
-      1,
-      MAX_IMAGE_DIMENSION / Math.max(image.naturalWidth, image.naturalHeight),
-    );
-    const width = Math.max(1, Math.round(image.naturalWidth * scale));
-    const height = Math.max(1, Math.round(image.naturalHeight * scale));
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-    const context = canvas.getContext("2d");
-    if (!context) return file;
-
-    context.drawImage(image, 0, 0, width, height);
-    const webp = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, "image/webp", WEBP_QUALITY),
-    );
-    if (!webp) return file;
-
-    const filename = file.name.replace(/\.[^.]+$/, "") || "product-image";
-    return new File([webp], `${filename}.webp`, {
-      type: "image/webp",
-      lastModified: file.lastModified,
-    });
-  } catch {
-    // Some browser-decoded formats are unsupported by canvas. Uploading the
-    // original is safer than preventing the user from completing their work.
-    return file;
-  } finally {
-    URL.revokeObjectURL(objectUrl);
-  }
-}
 
 export function FileUpload({
   endpoint,
@@ -99,6 +48,7 @@ export function FileUpload({
   hint,
   className,
   editPhotos = false,
+  imageLimit,
 }: FileUploadProps) {
   const [busy, setBusy] = useState(false);
 
@@ -135,7 +85,7 @@ export function FileUpload({
           endpoint={endpoint}
           onBeforeUploadBegin={async (files) => {
             setBusy(true);
-            return Promise.all(files.map(optimizeImageForUpload));
+            return Promise.all(files.map((file) => shrinkImage(file, imageLimit)));
           }}
           onUploadBegin={() => setBusy(true)}
           onClientUploadComplete={(res) => {

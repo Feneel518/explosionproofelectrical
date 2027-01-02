@@ -180,3 +180,17 @@ test('castings get a Hindi name by themselves, and the office can type another',
   assert.equal(withHindi({ ...casting, description }, 'कंट्रोल बॉडी'), casting.description);
   assert.equal(withHindi({ castingItemName: 'Control Body', description: null }, ''), null);
 });
+
+test('worker history groups work by Indian day and adds the same work together', () => {
+  const { dayWords, groupDays, isMonth, monthRange, monthWords } = load('src/lib/shopfloor/history');
+  const entry = (at, key, qty, section = 'MACHINING') => ({ at: new Date(at), key, qty, section, name: key, hindi: key, photoUrl: null });
+  const days = groupDays([entry('2026-12-31T18:45:00Z', 'a', 11), entry('2026-12-31T18:15:00Z', 'b', 7), entry('2026-12-31T09:00:00Z', 'a', 5), entry('2026-12-31T08:00:00Z', 'a', 20), entry('2026-12-31T07:00:00Z', 'a', 2, 'DRILLING')]);
+  assert.deepEqual(days.map(({ date, total, items }) => [date, total, items.map((item) => [item.key, item.section, item.qty])]), [
+    ['2027-01-01', 11, [['a', 'MACHINING', 11]]],
+    ['2026-12-31', 34, [['b', 'MACHINING', 7], ['a', 'MACHINING', 25], ['a', 'DRILLING', 2]]],
+  ]);
+  assert.deepEqual(Object.values(monthRange('2026-12')).map((date) => date.toISOString()), ['2026-11-30T18:30:00.000Z', '2026-12-31T18:30:00.000Z']);
+  assert.deepEqual(['2026-12', '2026-13', '', null, ['2026-12']].map(isMonth), [true, false, false, false, false]);
+  assert.deepEqual([...dayWords('2027-01-02')], ['शनिवार, 2 जनवरी', 'Saturday, 2 January']);
+  assert.deepEqual([...monthWords('2027-01')], ['जनवरी 2027', 'January 2027']);
+});

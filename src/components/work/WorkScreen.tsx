@@ -1,40 +1,20 @@
 "use client";
 
 import * as React from "react";
-import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, ArrowRight, Check, CircleAlert, ClipboardList, Delete, Hammer, Package, Search, Undo2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, CalendarDays, Check, ClipboardList, Delete, Hammer, Package, Search, Undo2 } from "lucide-react";
 
 import { reportDoneAction, sendOnAction, takeBackAction } from "@/lib/actions/work/workActions";
 import type { ShopResult } from "@/lib/shopfloor/ledger";
 import type { Section, Step } from "@/lib/shopfloor/rules";
-import type { DoneToday, WorkItem } from "@/lib/shopfloor/workerWork";
+import type { DoneToday, Short, WorkItem } from "@/lib/shopfloor/workerWork";
 import { cn } from "@/lib/utils";
+import { History } from "./History";
 import { useLive } from "./LiveRefresh";
+import { Both, Name, Nothing, Photo, Picture, PRESS, Problem } from "./parts";
 import { SECTION_WORDS, type Words } from "./words";
 
 const NO_LINE = "इंटरनेट नहीं है। फिर से दबाओ। / No internet. Press again.";
-const PRESS = "touch-manipulation select-none focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-[#1d4ed8] active:scale-[0.98] motion-reduce:active:scale-100";
-
-/** Hindi large, English under it. */
-function Both({ words: [hindi, english], className, small }: { words: Words; className?: string; small?: string }) {
-  return <span className={cn("block", className)}><span lang="hi" className="block leading-snug">{hindi}</span><span className={cn("block leading-tight font-medium opacity-80", small ?? "text-[0.7em]")}>{english}</span></span>;
-}
-
-/** The casting's or product's name: Hindi first, then English if it is written differently. */
-function Name({ of, className, small = "text-sm" }: { of: { name: string; hindi: string }; className?: string; small?: string }) {
-  return <span className={cn("block break-words", className)}><span lang="hi" className="block leading-snug">{of.hindi}</span>{of.hindi !== of.name && <span className={cn("block leading-tight font-medium opacity-75", small)}>{of.name}</span>}</span>;
-}
-
-const RESIZED = /^https:\/\/([\w-]+\.ufs\.sh|utfs\.io)\//;
-function Picture({ name, photoUrl, className }: { name: string; photoUrl: string | null; className?: string }) {
-  const box = cn("size-18 shrink-0 rounded-xl border border-black/10 bg-white object-contain", className);
-  if (photoUrl && RESIZED.test(photoUrl)) return <Image src={photoUrl} alt="" width={96} height={96} className={box} />;
-  // eslint-disable-next-line @next/next/no-img-element
-  if (photoUrl) return <img src={photoUrl} alt="" loading="lazy" className={box} />;
-  return <span aria-hidden="true" className={cn(box, "grid place-items-center bg-[#e5e7eb] text-xl font-bold text-[#4b5563] uppercase")}>{name.split(/\s+/).slice(0, 2).map((word) => word[0]).join("")}</span>;
-}
-
 function useSave() {
   const router = useRouter();
   const [pending, start] = React.useTransition();
@@ -53,14 +33,12 @@ function useSave() {
   return { pending, problem, unsure, send };
 }
 
-const Problem = ({ text }: { text: string | null }) => (text ? <p role="alert" className="flex items-start gap-2 rounded-xl bg-[#fee2e2] p-3 text-base font-semibold text-[#991b1b]"><CircleAlert className="mt-0.5 size-5 shrink-0" aria-hidden="true" />{text}</p> : null);
-
-type Tab = "mine" | "more" | "today";
+type Tab = "mine" | "more" | "today" | "history";
 
 export function WorkScreen({ version, name, section, items, today }: { version: string; name: string; section: Section; items: WorkItem[]; today: DoneToday[] }) {
   useLive(version);
   const params = useSearchParams();
-  const tab = (["mine", "more", "today"] as Tab[]).find((row) => row === params.get("tab")) ?? "mine";
+  const tab = (["mine", "more", "today", "history"] as Tab[]).find((row) => row === params.get("tab")) ?? "mine";
   const open = params.get("item");
   // The list changes after a save, so the open item is kept until the worker is finished with it.
   const [kept, setKept] = React.useState<WorkItem | null>(null);
@@ -77,6 +55,7 @@ export function WorkScreen({ version, name, section, items, today }: { version: 
     { id: "mine", words: ["मेरा काम", "My work"], icon: Hammer, count: mine.length },
     { id: "more", words: ["और माल", "More items"], icon: Package },
     { id: "today", words: ["आज किया", "Done today"], icon: ClipboardList },
+    { id: "history", words: ["हिसाब", "History"], icon: CalendarDays },
   ];
   return (
     <div className="mx-auto flex min-h-dvh max-w-xl flex-col">
@@ -88,9 +67,10 @@ export function WorkScreen({ version, name, section, items, today }: { version: 
         {tab === "mine" && (mine.length ? mine.map((row) => <ItemButton key={row.key} item={row} pick={pick} />) : <Nothing words={["अभी कोई काम नहीं भेजा", "No work sent to you yet"]} action={{ words: ["और माल देखो", "See more items"], go: () => show("more") }} />)}
         {tab === "more" && <More items={items.filter((row) => !row.mine)} pick={pick} />}
         {tab === "today" && <Today rows={today} total={total} />}
+        {tab === "history" && <History version={version} />}
       </main>
       <nav aria-label="Work" className="fixed inset-x-0 bottom-0 z-10 border-t border-black/10 bg-white pb-[env(safe-area-inset-bottom)]">
-        <ul className="mx-auto grid max-w-xl grid-cols-3">{tabs.map(({ id, words, icon: Icon, count }) => (
+        <ul className="mx-auto grid max-w-xl grid-cols-4">{tabs.map(({ id, words, icon: Icon, count }) => (
           <li key={id}>
             <button type="button" aria-current={tab === id ? "page" : undefined} onClick={() => show(id)}
               className={cn(PRESS, "relative flex min-h-18 w-full flex-col items-center justify-center gap-0.5 border-t-4 px-1 py-1.5 text-center", tab === id ? "border-[#15803d] font-bold text-[#15803d]" : "border-transparent font-semibold text-[#4b5563]")}>
@@ -104,25 +84,28 @@ export function WorkScreen({ version, name, section, items, today }: { version: 
   );
 }
 
-function Nothing({ words, action }: { words: Words; action?: { words: Words; go: () => void } }) {
+function ItemButton({ item, pick }: { item: WorkItem; pick: (item: WorkItem) => void }) {
   return (
-    <div className="flex flex-col items-center gap-6 px-4 py-16 text-center">
-      <Both words={words} className="text-xl font-bold" small="text-base" />
-      {action && <button type="button" onClick={action.go} className={cn(PRESS, "min-h-16 rounded-2xl bg-[#111827] px-8 py-2 text-white")}><Both words={action.words} className="text-lg font-bold" small="text-sm" /></button>}
-    </div>
+    <button type="button" onClick={() => pick(item)} className={cn(PRESS, "block w-full space-y-3 rounded-2xl border border-black/10 bg-white p-3 text-left shadow-sm")}>
+      <span className="flex items-center gap-3">
+        <Picture name={item.name} photoUrl={item.photoUrl} />
+        <span className="min-w-0 flex-1 space-y-2">
+          <Name of={item} className="text-xl font-semibold" />
+          {item.qty != null && <span className="flex items-baseline gap-2"><span className="text-4xl leading-none font-bold tabular-nums">{item.qty}</span><span className="text-base font-medium text-[#4b5563]"><span lang="hi">पीस</span> / pcs</span></span>}
+        </span>
+      </span>
+      <PartsShort parts={item.missing} />
+    </button>
   );
 }
 
-function ItemButton({ item, pick }: { item: WorkItem; pick: (item: WorkItem) => void }) {
+function PartsShort({ parts }: { parts: Short[] }) {
+  if (!parts.length) return null;
   return (
-    <button type="button" onClick={() => pick(item)} className={cn(PRESS, "flex w-full items-center gap-3 rounded-2xl border border-black/10 bg-white p-3 text-left shadow-sm")}>
-      <Picture name={item.name} photoUrl={item.photoUrl} />
-      <span className="min-w-0 flex-1">
-        <Name of={item} className="text-xl font-semibold" />
-        {item.missing.length > 0 && <span className="mt-1 block text-sm font-semibold text-[#b91c1c]"><span lang="hi">सामान कम है</span> / Parts short: {item.missing.join(", ")}</span>}
-      </span>
-      {item.qty != null && <span className="shrink-0 text-right"><span className="block text-3xl leading-none font-bold tabular-nums">{item.qty}</span><span className="mt-1 block text-sm font-medium text-[#4b5563]"><span lang="hi">पीस</span> / pcs</span></span>}
-    </button>
+    <span className="block space-y-1.5 text-sm font-semibold text-[#b91c1c]">
+      <span className="block"><span lang="hi">सामान कम है</span> / Parts short:</span>
+      {parts.map((part) => <span key={part.id} className="flex items-center gap-2"><Picture name={part.name} photoUrl={part.photoUrl} small />{part.name}</span>)}
+    </span>
   );
 }
 
@@ -160,11 +143,13 @@ function Report({ item, gone, today, section, close }: { item: WorkItem; gone: b
   const done = saved ?? found;
   if (done) return <Saved id={id} qty={done.qty} next={done.next} item={item} section={section} close={close} />;
   return (
-    <div className="mx-auto flex h-dvh min-h-[34rem] max-w-xl flex-col gap-3 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-      <div className="flex items-center gap-3">
-        <button type="button" onClick={close} disabled={pending} className={cn(PRESS, "flex min-h-14 shrink-0 items-center gap-2 rounded-xl border border-black/10 bg-white px-3")}><ArrowLeft className="size-6" aria-hidden="true" /><Both words={["वापस", "Back"]} className="text-left text-base font-bold" small="text-xs" /></button>
-        <Picture name={item.name} photoUrl={item.photoUrl} className="size-14" />
-        <h1 className="min-w-0 flex-1"><Name of={item} className="text-lg font-bold" /></h1>
+    <div className="mx-auto flex min-h-dvh max-w-xl flex-col gap-3 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+      <div className="flex items-start gap-3">
+        <div className="min-w-0 flex-1 space-y-2">
+          <button type="button" onClick={close} disabled={pending} className={cn(PRESS, "flex min-h-13 items-center gap-2 rounded-xl border border-black/10 bg-white px-3 pr-4")}><ArrowLeft className="size-6" aria-hidden="true" /><Both words={["वापस", "Back"]} className="text-left text-base font-bold" small="text-xs" /></button>
+          <h1><Name of={item} className="text-lg font-bold" /></h1>
+        </div>
+        <Photo of={item} />
       </div>
       <div className="flex items-stretch gap-3">
         <div aria-live="polite" className={cn("flex min-h-22 min-w-0 flex-1 flex-col items-center justify-center rounded-2xl border-2 bg-white", over ? "border-[#b91c1c] text-[#b91c1c]" : "border-[#111827]")}>
@@ -173,7 +158,7 @@ function Report({ item, gone, today, section, close }: { item: WorkItem; gone: b
         </div>
         {all != null && all > 0 && <button type="button" disabled={pending} onClick={() => setTyped(String(all))} className={cn(PRESS, "min-w-24 rounded-2xl border-2 border-[#111827] bg-white px-3 py-2 text-center")}><span className="block text-2xl font-bold tabular-nums">{all}</span><Both words={["सब", "All"]} className="text-base font-bold" small="text-xs" /></button>}
       </div>
-      {item.missing.length > 0 && !problem && <p className="text-sm font-semibold text-[#b91c1c]"><span lang="hi">सामान कम है</span> / Parts short: {item.missing.join(", ")}</p>}
+      {item.missing.length > 0 && !problem && <p className="text-sm font-semibold text-[#b91c1c]"><span lang="hi">सामान कम है</span> / Parts short: {item.missing.map((part) => part.name).join(", ")}</p>}
       <Problem text={problem} />
       <div className="flex min-h-0 flex-1 flex-col gap-2">
         {[["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"], ["", "0", "x"]].map((row) => (
@@ -213,8 +198,9 @@ function Saved({ id, qty, next, item, section, close }: { id: string; qty: numbe
   return (
     <div role="status" className="mx-auto flex min-h-dvh max-w-xl flex-col gap-3 bg-[#15803d] p-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-white">
       <div className={cn("flex flex-1 flex-col items-center justify-center text-center", choose ? "gap-1.5" : "gap-3")}>
-        <div className={cn("flex items-center gap-3", !choose && "flex-col")}>
-          <span className={cn("grid place-items-center rounded-full bg-white text-[#15803d]", choose ? "size-12 [&>svg]:size-8" : "size-24")}><Check className="size-16" strokeWidth={3.5} aria-hidden="true" /></span>
+        {item.photoUrl && <Picture name={item.name} photoUrl={item.photoUrl} className={choose ? "hidden size-17 [@media(min-height:620px)]:block [@media(min-height:700px)]:size-32" : "size-40"} />}
+        <div className="flex items-center gap-3">
+          <span className={cn("grid place-items-center rounded-full bg-white text-[#15803d]", choose ? "size-12 [&>svg]:size-8" : "size-16 [&>svg]:size-11")}><Check className="size-16" strokeWidth={3.5} aria-hidden="true" /></span>
           <p className={cn("leading-none font-bold tabular-nums", choose ? "text-5xl" : "text-6xl")}>{qty}</p>
         </div>
         <Both words={[`${hindi} हो गई`, `${english} done`]} className="text-2xl font-bold" small={choose ? "text-base" : "text-lg"} />
@@ -250,18 +236,23 @@ function DoneRow({ row }: { row: DoneToday }) {
   return (
     <li className="space-y-3 rounded-2xl border border-black/10 bg-white p-3">
       <div className="flex items-center gap-3">
-        <span className="min-w-16 text-center text-3xl font-bold tabular-nums">{row.qty}</span>
-        <span className="min-w-0 flex-1"><Name of={row} className="text-lg font-semibold" /><span className="mt-0.5 block text-sm font-medium text-[#4b5563]">{row.time}</span>
-          {row.sentTo && <span className="mt-1 inline-flex items-center gap-1.5 rounded-lg bg-[#dbeafe] px-2 py-1 text-sm font-bold text-[#1e40af]"><ArrowRight className="size-4" strokeWidth={3} aria-hidden="true" /><span><span lang="hi">{SECTION_WORDS[row.sentTo][0]}</span> / {SECTION_WORDS[row.sentTo][1]}</span></span>}</span>
-        {!sure && !sending && <button type="button" onClick={() => setSure(true)} className={cn(PRESS, "min-h-14 shrink-0 rounded-xl border border-black/20 px-3 text-center")}><Both words={["वापस लो", "Undo"]} className="text-base font-bold" small="text-xs" /></button>}
+        <Picture name={row.name} photoUrl={row.photoUrl} className="size-28" />
+        <span className="min-w-0 flex-1 space-y-1">
+          <span className="block text-4xl leading-none font-bold tabular-nums">{row.qty}</span>
+          <Name of={row} className="text-lg font-semibold" /><span className="block text-sm font-medium text-[#4b5563]">{row.time}</span>
+          {row.sentTo && <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#dbeafe] px-2 py-1 text-sm font-bold text-[#1e40af]"><ArrowRight className="size-4" strokeWidth={3} aria-hidden="true" /><span><span lang="hi">{SECTION_WORDS[row.sentTo][0]}</span> / {SECTION_WORDS[row.sentTo][1]}</span></span>}
+        </span>
       </div>
+      {!sure && !sending && <div className="flex gap-2">
+        <button type="button" onClick={() => setSure(true)} className={cn(PRESS, "min-h-14 flex-1 rounded-xl border border-black/20 px-3 text-center")}><Both words={["वापस लो", "Undo"]} className="text-lg font-bold" small="text-xs" /></button>
+        {next.length > 0 && !row.sentTo && <button type="button" onClick={() => setSending(true)} className={cn(PRESS, "flex min-h-14 flex-1 items-center justify-center gap-3 rounded-xl bg-[#1d4ed8] text-white")}><Both words={["आगे भेजो", "Send on"]} className="text-lg font-bold" small="text-xs" /><ArrowRight className="size-6" strokeWidth={3} aria-hidden="true" /></button>}
+      </div>}
       {sure && (
         <div className="grid grid-cols-2 gap-2">
           <button type="button" disabled={pending} onClick={() => send(() => takeBackAction(row.id), () => setSure(false))} className={cn(PRESS, "min-h-14 rounded-xl bg-[#b91c1c] text-white disabled:opacity-60")}><Both words={pending ? ["रुको…", "Wait…"] : ["हाँ, वापस लो", "Yes, undo"]} className="text-lg font-bold" small="text-xs" /></button>
           <button type="button" disabled={pending} onClick={() => setSure(false)} className={cn(PRESS, "min-h-14 rounded-xl border border-black/20")}><Both words={["नहीं", "No"]} className="text-lg font-bold" small="text-xs" /></button>
         </div>
       )}
-      {next.length > 0 && !sure && !sending && !row.sentTo && <button type="button" onClick={() => setSending(true)} className={cn(PRESS, "flex min-h-14 w-full items-center justify-center gap-3 rounded-xl bg-[#1d4ed8] text-white")}><Both words={["आगे भेजो", "Send on"]} className="text-lg font-bold" small="text-xs" /><ArrowRight className="size-6" strokeWidth={3} aria-hidden="true" /></button>}
       {sending && <div className="space-y-2">
         <SendTo {...{ id: row.id, qty: row.qty, next, pending, send }} done={() => setSending(false)} />
         <button type="button" disabled={pending} onClick={() => setSending(false)} className={cn(PRESS, "min-h-14 w-full rounded-xl border border-black/20")}><Both words={["यहीं रखो", "Keep here"]} className="text-lg font-bold" small="text-xs" /></button>

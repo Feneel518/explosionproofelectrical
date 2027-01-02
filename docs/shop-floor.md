@@ -10,7 +10,7 @@ Everything is under **Manufacturing** in the menu. The Overview shows where all 
 | Assembly | What can be made, what is in assembly by product and wattage, short parts |
 | Castings | Photos, weight of each lot, products that share a casting |
 | Shop book | All entries |
-| Workers' phones | A link for each worker, and what each one did today |
+| Workers' phones | A link for each worker, what each one did today, and the full history of each |
 
 ## First setup
 
@@ -34,6 +34,8 @@ Everything is under **Manufacturing** in the menu. The Overview shows where all 
 - **Many castings:** search finds a casting by its name, code, drawing number or the product it is used in. **Castings → Count many** sets the stock of up to 100 castings in one save.
 - **Workers' phones:** add each worker with their section and send the link. Opening it once signs that phone in at `/work`; there is no password, and nothing else can be opened with it. They see only their section in Hindi and English, type how many are done, and can undo their own entries of the same day. Pieces sent to the section are under **My work** and are used up first. **More items** has the pieces lying ready that nobody is working on. After **Done** they choose where the pieces go: a section that still has work on them, or **Keep here**. Pieces kept can be sent later the same day from **Done today**. One undo takes back both the work and the sending. Entries show in the Shop book with the worker's name. **Edit or stop** or **New link** signs the phone out at once. Bad pieces are still entered in the office.
 - **Several people in one section** share the same list. Each enters only what they did; **Done today** is their own.
+- **History:** a worker sees all their own work by date under **History** on the phone, a month at a time. The office sees the same under **Workers' phones → History**, and can print it. It holds what was entered from the worker's phone; entries taken back are left out, and entries typed in by the office are in the Shop book. Days follow Indian time.
+- **Photos** are large on the phones, and a tap on the number screen fills the screen with one. A casting photo is made small in the browser before it is uploaded (`src/lib/uploadthing/shrinkImage.ts`, at most 1000 pixels). The file is kept by UploadThing; the database holds only its address.
 - **Updating by itself:** workers' phones and the manufacturing pages ask every few seconds if something changed and show it. The board waits while a card is being dragged.
 - **Hindi names** are filled in by themselves from the English name (`src/lib/shopfloor/hindiName.ts`). Words it does not know stay in English. Change one under **Castings → ⋯ → Hindi name**; it is kept as a `Hindi name:` line in the casting's description.
 - **Weight alert:** a lot more than 5% from the usual weight is marked.

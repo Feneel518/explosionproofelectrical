@@ -22,7 +22,7 @@ export const FINISHES: ShopEntryKind[] = ["ASSEMBLY", "ASSEMBLY_DONE"];
 /** One shop, one book: entries are saved one after another. */
 export const lockShopBook = (tx: Tx) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('shop-book', 0))`;
 
-export type ShopResult = { ok: true; message: string; entryId?: string } | { ok: false; message: string };
+export type ShopResult = { ok: true; message: string; entryId?: string; next?: { to: Step; qty: number }[] } | { ok: false; message: string };
 
 /** Saves one thing in the shop book, for someone already checked to be allowed to. */
 export async function runShop(user: User, work: (tx: Tx, user: User) => Promise<{ message: string; entryId?: string }>): Promise<ShopResult> {

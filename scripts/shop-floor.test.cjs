@@ -156,3 +156,27 @@ test('a worker finishes their own pieces first, then ready ones, and never those
   assert.deepEqual(takeFrom(mine, 110).map((cell) => cell.qty), [60, 10, 40]);
   assert.deepEqual(cellsFor('PAINTING', { ...all, needsPainting: false }, [{ place: 'NEW', work: null, qty: 4 }]), []);
 });
+
+test('finished pieces can be sent only where they still have work', () => {
+  const { sendOptions } = load('src/lib/shopfloor/rules');
+  assert.deepEqual(sendOptions([{ place: 'MACHINED', qty: 30 }], 'MACHINING', all), [{ to: 'DRILLING', qty: 30 }, { to: 'PAINTING', qty: 30 }]);
+  assert.deepEqual(sendOptions([{ place: 'PAINT', qty: 20 }, { place: 'DRILLED', qty: 5 }], 'DRILLING', all), [{ to: 'MACHINING', qty: 5 }, { to: 'PAINTING', qty: 25 }]);
+  assert.deepEqual(sendOptions([{ place: 'MACHINED', qty: 30 }], 'MACHINING', { ...all, needsPainting: false }), [{ to: 'DRILLING', qty: 30 }]);
+  assert.deepEqual(sendOptions([{ place: 'STOCK', qty: 30 }], 'PAINTING', all), []);
+});
+
+test('castings get a Hindi name by themselves, and the office can type another', () => {
+  const { hindiName, toHindi, withHindi } = load('src/lib/shopfloor/hindiName');
+  assert.equal(toHindi('Small Flood Light Body'), 'स्मॉल फ्लड लाइट बॉडी');
+  assert.equal(toHindi('BIG CONTROL COVERS'), 'बिग कंट्रोल कवर');
+  assert.equal(toHindi('200 X 250 MCB Box'), '200 x 250 एमसीबी बॉक्स');
+  assert.equal(toHindi('FLP Light 45W / LED'), 'एफएलपी लाइट 45 वॉट / एलईडी');
+  // A word that is not known stays as it is.
+  assert.equal(toHindi('Qwerty Body'), 'Qwerty बॉडी');
+  const casting = { castingItemName: 'Control Body', description: 'Use new pattern\nsecond line' };
+  const description = withHindi(casting, ' कंट्रोल  डब्बा ');
+  assert.equal(description, 'Use new pattern\nsecond line\nHindi name: कंट्रोल डब्बा');
+  assert.equal(hindiName({ ...casting, description }), 'कंट्रोल डब्बा');
+  assert.equal(withHindi({ ...casting, description }, 'कंट्रोल बॉडी'), casting.description);
+  assert.equal(withHindi({ castingItemName: 'Control Body', description: null }, ''), null);
+});

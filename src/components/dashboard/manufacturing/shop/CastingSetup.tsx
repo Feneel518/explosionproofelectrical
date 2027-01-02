@@ -6,6 +6,7 @@ import { Hash, Link2, Pencil, X } from "lucide-react";
 import { FileUpload } from "@/components/dashboard/global/FileUpload";
 import { ProductVariantCombobox } from "@/components/dashboard/global/ProductVariantCombobox";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { addPartToProductsAction, saveCastingSetupAction } from "@/lib/actions/dashboard/manufacturing/shop/shopActions";
 import type { CastingInfo } from "@/lib/shopfloor/queries";
 import { COUNT_PLACES, PLACE_LABEL, type Place } from "@/lib/shopfloor/rules";
@@ -19,10 +20,16 @@ function CastingSetupForm({ casting, close }: { casting: CastingInfo; close: () 
   const { pending, run } = useShopAction();
   const [needs, setNeeds] = React.useState({ needsMachining: casting.needsMachining, needsDrilling: casting.needsDrilling, needsPainting: casting.needsPainting });
   const [weight, setWeight] = React.useState(casting.standardWeightKg ? String(casting.standardWeightKg) : "");
+  const [hindi, setHindi] = React.useState(casting.hindi);
   const [photoUrl, setPhotoUrl] = React.useState(casting.photoUrl);
   return (
-    <form className="space-y-5" onSubmit={(event) => { event.preventDefault(); run(() => saveCastingSetupAction({ castingMasterId: casting.id, ...needs, standardWeightKg: weight ? Number(weight) : null, photoUrl }), close); }}>
+    <form className="space-y-5" onSubmit={(event) => { event.preventDefault(); run(() => saveCastingSetupAction({ castingMasterId: casting.id, ...needs, standardWeightKg: weight ? Number(weight) : null, photoUrl, hindi }), close); }}>
       <FileUpload endpoint="productImage" kind="IMAGE" label="Photo" value={photoUrl ? [{ kind: "IMAGE", url: photoUrl, title: casting.name }] : []} onChange={(files) => setPhotoUrl(files.at(-1)?.url ?? null)} />
+      <label className="block space-y-2">
+        <span className="text-sm font-medium">Hindi name</span>
+        <Input lang="hi" value={hindi} maxLength={120} onChange={(event) => setHindi(event.target.value)} className="h-12 text-base" />
+        <span className="block text-sm text-muted-foreground">Shown on the workers&apos; phones. It is filled in by itself; change it if your people say it differently, or clear it to go back.</span>
+      </label>
       <fieldset className="space-y-2">
         <legend className="text-sm font-medium">Work it needs</legend>
         {([["needsMachining", "Machining"], ["needsDrilling", "Drilling"], ["needsPainting", "Painting"]] as const).map(([key, label]) => (
@@ -73,7 +80,7 @@ function UseInProducts({ part, close }: { part: { castingMasterId?: string; rawM
 
 export function CastingMenu({ casting, today }: { casting: CastingInfo; today: string }) {
   return <MoreMenu label={casting.name} items={[
-    { label: "Photo, work and weight", icon: Pencil, dialog: (opener) => <CastingSetupDialog casting={casting} {...opener} /> },
+    { label: "Hindi name, photo, work and weight", icon: Pencil, dialog: (opener) => <CastingSetupDialog casting={casting} {...opener} /> },
     { label: "Use in products", icon: Link2, dialog: (opener) => <UseInProductsDialog part={{ castingMasterId: casting.id, name: casting.name }} {...opener} /> },
     { label: "Count pieces", icon: Hash, dialog: (opener) => <OpeningPiecesDialog casting={casting} today={today} {...opener} /> },
   ]} />;

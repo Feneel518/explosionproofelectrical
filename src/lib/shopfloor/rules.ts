@@ -104,6 +104,14 @@ export function cellsFor(step: Step, needs: Needs, cells: Cell[]): (Cell & { min
     .sort((a, b) => Number(b.mine) - Number(a.mine) || doneAt(b.place).length - doneAt(a.place).length);
 }
 
+/** Where pieces finished in a section can go next, with how many of them still need that work. */
+export function sendOptions(pieces: { place: Place | null; qty: number }[], step: Step, needs: Needs): { to: Step; qty: number }[] {
+  return STEPS.flatMap((to) => {
+    const qty = to === step ? 0 : pieces.reduce((sum, row) => sum + (row.place && FLOOR_PLACES.includes(row.place) && stepsAt(row.place, needs).includes(to) ? row.qty : 0), 0);
+    return qty ? [{ to, qty }] : [];
+  });
+}
+
 /** Spreads a number over the cells, in their order. */
 export function takeFrom<T extends { qty: number }>(cells: T[], qty: number): T[] {
   let left = qty;

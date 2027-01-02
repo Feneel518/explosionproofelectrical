@@ -43,13 +43,14 @@ export function StepTrack({ casting, cell }: { casting: Needs; cell: Cell }) {
   );
 }
 
-function Head({ name, photoUrl, qty, note, onOpen }: { name: string; photoUrl: string | null; qty: number; note: string; onOpen?: () => void }) {
+function Head({ name, hindi, photoUrl, qty, note, onOpen }: { name: string; hindi?: string; photoUrl: string | null; qty: number; note: string; onOpen?: () => void }) {
   return (
     <div className="flex items-start gap-3">
       <ItemPicture name={name} photoUrl={photoUrl} className={cn("size-14 rounded-xl text-sm ring-1 ring-white/10", photoUrl ? "p-1" : "bg-white/8 text-white/70")} />
       <div className="min-w-0 flex-1 pt-0.5">
         {/* The name covers the whole card, so a tap anywhere opens it. */}
         <button type="button" onClick={onOpen} className="line-clamp-2 text-left text-sm leading-snug font-semibold outline-none after:absolute after:inset-0 after:rounded-2xl focus-visible:after:outline-2 focus-visible:after:outline-ring">{name}</button>
+        {hindi && hindi !== name && <p lang="hi" className="line-clamp-2 text-[13px] leading-snug text-white/80">{hindi}</p>}
         <p className="mt-1 text-xs text-muted-foreground">{note}</p>
       </div>
       <p className="text-right text-[1.75rem] leading-none font-bold tracking-tight tabular-nums">{fmt(qty)}</p>
@@ -66,7 +67,7 @@ export function CastingCard({ casting, cell, lifted, canWrite, onOpen, onDone, o
   const note = column === "ready" ? "All work done" : going ? `In ${STEP_LABEL[going].toLowerCase()}` : `${left} pending`;
   return (
     <article style={tone(column)} className={cn("relative space-y-3 rounded-2xl p-3 select-none", styles.card, lifted && styles.lifted)}>
-      <Head name={casting.name} photoUrl={casting.photoUrl} qty={cell.qty} note={note} onOpen={onOpen} />
+      <Head name={casting.name} hindi={casting.hindi} photoUrl={casting.photoUrl} qty={cell.qty} note={note} onOpen={onOpen} />
       <StepTrack casting={casting} cell={cell} />
       {going && canWrite && (
         <Actions>

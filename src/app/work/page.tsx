@@ -1,6 +1,7 @@
 import { Link2Off } from "lucide-react";
 
 import { WorkScreen } from "@/components/work/WorkScreen";
+import { liveVersion } from "@/lib/shopfloor/live";
 import { getWorker } from "@/lib/shopfloor/workerAccess";
 import { getDoneToday, getWorkItems } from "@/lib/shopfloor/workerWork";
 
@@ -17,6 +18,8 @@ export default async function WorkPage() {
       </main>
     );
   }
-  const [items, today] = await Promise.all([getWorkItems(worker.section), getDoneToday(worker.id)]);
-  return <WorkScreen name={worker.name} section={worker.section} items={items} today={today} />;
+  // Read first, so anything saved meanwhile is picked up by the next check.
+  const version = await liveVersion();
+  const [items, today] = await Promise.all([getWorkItems(worker.section), getDoneToday(worker)]);
+  return <WorkScreen version={version} name={worker.name} section={worker.section} items={items} today={today} />;
 }

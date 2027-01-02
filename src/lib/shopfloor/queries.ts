@@ -3,6 +3,7 @@ import type { Prisma } from "@prisma/client";
 import { catalogItemTitle } from "@/lib/products/catalogNames";
 import { getTrackingMode } from "@/lib/helpers/inventory/stockTracking";
 import { prisma } from "@/lib/prisma/db";
+import { hindiName } from "./hindiName";
 import { canFinish, FLOOR_PLACES, kg, WORK_PLACES, type Cell, type HeldPart, type Place } from "./rules";
 
 type Db = Prisma.TransactionClient | typeof prisma;
@@ -91,11 +92,11 @@ export async function getMakerBalances(db: Db = prisma) {
 }
 
 export type CastingInfo = {
-  id: string; name: string; photoUrl: string | null; standardWeightKg: number | null; usualWeightKg: number | null;
+  id: string; name: string; hindi: string; photoUrl: string | null; standardWeightKg: number | null; usualWeightKg: number | null;
   needsMachining: boolean; needsDrilling: boolean; needsPainting: boolean;
   /** Products with this casting in their parts list. */
   usedIn: string[];
-  /** What a search looks in: name, code, drawing number and products. */
+  /** What a search looks in: name in both languages, code, drawing number and products. */
   search: string;
 };
 
@@ -118,15 +119,16 @@ export async function getCastings(): Promise<CastingInfo[]> {
   const [rows, history] = await Promise.all([
     prisma.castingMaster.findMany({
       where: { status: "ACTIVE", deletedAt: null }, orderBy: { castingItemName: "asc" },
-      select: { id: true, castingItemName: true, photoUrl: true, standardWeightKg: true, needsMachining: true, needsDrilling: true, needsPainting: true, castingCode: true, drawingNumber: true,
+      select: { id: true, castingItemName: true, photoUrl: true, standardWeightKg: true, needsMachining: true, needsDrilling: true, needsPainting: true, castingCode: true, drawingNumber: true, description: true,
         bomItems: { where: { bom: { isActive: true } }, select: { bom: { select: { variant: { select: { variant: true, displayName: true, product: { select: { name: true, displayName: true } } } } } } } } },
     }),
     getWeightHistory(),
   ]);
-  return rows.map(({ castingItemName, standardWeightKg, castingCode, drawingNumber, bomItems, ...row }) => {
+  return rows.map(({ castingItemName, standardWeightKg, castingCode, drawingNumber, description, bomItems, ...row }) => {
     const standard = standardWeightKg == null || Number(standardWeightKg) <= 0 ? null : Number(standardWeightKg);
     const usedIn = [...new Set(bomItems.map(({ bom: { variant } }) => catalogItemTitle(variant.product, variant)))].sort();
-    return { ...row, usedIn, search: [castingItemName, castingCode, drawingNumber, ...usedIn].filter(Boolean).join(" "), name: castingItemName, standardWeightKg: standard, usualWeightKg: standard ?? history.get(row.id)?.at(-1)?.perPiece ?? null };
+    const hindi = hindiName({ castingItemName, description });
+    return { ...row, usedIn, hindi, search: [castingItemName, hindi, castingCode, drawingNumber, ...usedIn].filter(Boolean).join(" "), name: castingItemName, standardWeightKg: standard, usualWeightKg: standard ?? history.get(row.id)?.at(-1)?.perPiece ?? null };
   });
 }
 

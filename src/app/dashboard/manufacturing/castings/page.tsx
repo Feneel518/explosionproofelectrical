@@ -12,11 +12,14 @@ import { prisma } from "@/lib/prisma/db";
 import { fmt, fmtDay, istToday } from "@/lib/shopfloor/format";
 import { emptyFloor, getCastings, getFloor, getInAssembly, getWeightHistory } from "@/lib/shopfloor/queries";
 import { FLOOR_PLACES, weightChange } from "@/lib/shopfloor/rules";
+import { liveVersion } from "@/lib/shopfloor/live";
+import { LiveRefresh } from "@/components/work/LiveRefresh";
 
 export const dynamic = "force-dynamic";
 
 export default async function CastingsPage() {
   const { user } = await requirePagePermission("production.read");
+  const version = await liveVersion();
   const [castings, history, floor, started, uses] = await Promise.all([
     getCastings(), getWeightHistory(), getFloor(), getInAssembly(),
     prisma.variantBomItem.findMany({ where: { castingMasterId: { not: null }, bom: { isActive: true } }, select: { castingMasterId: true, qtyPerUnit: true, bom: { select: { id: true, variantId: true, variant: { select: { variant: true, displayName: true, product: { select: { name: true, displayName: true } } } } } } } }),
@@ -26,6 +29,7 @@ export default async function CastingsPage() {
   const usedIn = Map.groupBy(uses, (row) => row.castingMasterId);
   return (
     <div className="space-y-6">
+      <LiveRefresh version={version} />
       <PageHeader title="Castings" description="Weight of each lot, and every product that uses the casting.">
         {canWrite && <Button asChild variant="outline"><Link href="/dashboard/manufacturing/castings/count"><Hash />Count many</Link></Button>}
         {hasPermission(user, "master.write") && <Button asChild><Link href="/dashboard/casting-masters/new"><Plus />New casting</Link></Button>}
@@ -40,7 +44,7 @@ export default async function CastingsPage() {
           const products = usedIn.get(casting.id) ?? [];
           const pending = FLOOR_PLACES.reduce((sum, place) => sum + pieces[place], 0);
           return { id: casting.id, search: casting.search, row: (
-            <Row picture={<ItemPicture name={casting.name} photoUrl={casting.photoUrl} />} title={casting.name} note={`${fmt(pieces.STOCK)} ready to assemble${pending ? `, ${fmt(pending)} with work pending` : ""}${pieces.ASSEMBLY ? `, ${fmt(pieces.ASSEMBLY)} in assembly` : ""}`}
+            <Row picture={<ItemPicture name={casting.name} photoUrl={casting.photoUrl} />} title={<>{casting.name}{casting.hindi !== casting.name && <span lang="hi" className="block text-sm font-normal text-foreground/80">{casting.hindi}</span>}</>} note={`${fmt(pieces.STOCK)} ready to assemble${pending ? `, ${fmt(pending)} with work pending` : ""}${pieces.ASSEMBLY ? `, ${fmt(pieces.ASSEMBLY)} in assembly` : ""}`}
               figure={last ? `${fmt(last.perPiece)} kg` : "–"} figureNote={change && change.percent !== 0 ? <span className={change.alert ? "text-[#ffa6ad]" : undefined}>{Math.abs(change.percent)}% {change.percent > 0 ? "heavier" : "lighter"}</span> : "each, last lot"}
               actions={canWrite && <CastingMenu casting={casting} today={today} />}>
               <details className="mt-3 text-sm sm:pl-15">

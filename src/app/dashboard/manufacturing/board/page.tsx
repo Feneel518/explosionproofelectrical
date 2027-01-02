@@ -10,11 +10,13 @@ import { prisma } from "@/lib/prisma/db";
 import { istToday } from "@/lib/shopfloor/format";
 import { getAssemblyJobs, getBuildables, getCastings, getCells, getLastTerms, getMetals } from "@/lib/shopfloor/queries";
 import { getShopWorkers } from "@/lib/shopfloor/workers";
+import { liveVersion } from "@/lib/shopfloor/live";
 
 export const dynamic = "force-dynamic";
 
 export default async function BoardPage() {
   const { user } = await requirePagePermission("production.read");
+  const version = await liveVersion();
   const [castings, cells, terms, metals, makers, workers, jobs, products] = await Promise.all([
     getCastings(), getCells(), getLastTerms(), getMetals(), prisma.castingMaker.findMany({ where: { isActive: true }, orderBy: { name: "asc" }, select: { id: true, name: true } }), getShopWorkers(), getAssemblyJobs(), getBuildables(),
   ]);
@@ -25,7 +27,7 @@ export default async function BoardPage() {
       <PageHeader title="Board" description="Every casting and where it is, from stock to assembly.">
         {canWrite && <Button asChild><Link href="/dashboard/manufacturing/foundry?receive=1"><PackageOpen />Castings came</Link></Button>}
       </PageHeader>
-      <Board castings={onFloor} jobs={jobs} products={products} makers={makers} metals={metals} workers={workers} today={istToday()} canWrite={canWrite} />
+      <Board version={version} castings={onFloor} jobs={jobs} products={products} makers={makers} metals={metals} workers={workers} today={istToday()} canWrite={canWrite} />
     </div>
   );
 }

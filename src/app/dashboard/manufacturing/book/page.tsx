@@ -8,6 +8,8 @@ import { hasPermission } from "@/lib/check/permissionPolicy";
 import { requirePagePermission } from "@/lib/check/permissions";
 import { prisma } from "@/lib/prisma/db";
 import { entryInclude } from "@/lib/shopfloor/book";
+import { liveVersion } from "@/lib/shopfloor/live";
+import { LiveRefresh } from "@/components/work/LiveRefresh";
 
 export const dynamic = "force-dynamic";
 
@@ -19,6 +21,7 @@ const PAGE = 50;
 
 export default async function BookPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { user } = await requirePagePermission("production.read");
+  const version = await liveVersion();
   const sp = await searchParams;
   const view = typeof sp.view === "string" && Object.hasOwn(VIEWS, sp.view) ? sp.view : "all";
   const entryId = typeof sp.entry === "string" ? sp.entry : null;
@@ -31,6 +34,7 @@ export default async function BookPage({ searchParams }: { searchParams: Promise
   const link = (to: string, at = 1) => `/dashboard/manufacturing/book?view=${to}&page=${at}`;
   return (
     <div className="space-y-6">
+      <LiveRefresh version={version} />
       <PageHeader title="Shop book" description="Every entry, newest first. A wrong entry can be undone." />
       <nav className="flex max-w-full flex-wrap gap-1 sm:w-fit sm:rounded-lg sm:bg-muted sm:p-1" aria-label="Kind of entry">{Object.entries(VIEWS).map(([key, { label }]) => <Button key={key} asChild size="sm" variant={key === view && !entryId ? "default" : "ghost"}><Link href={link(key)} aria-current={key === view && !entryId ? "page" : undefined}>{label}</Link></Button>)}</nav>
       <Panel><EntryList entries={entries} canWrite={hasPermission(user, "production.write")} /></Panel>

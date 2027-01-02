@@ -10,11 +10,14 @@ import { prisma } from "@/lib/prisma/db";
 import { istToday } from "@/lib/shopfloor/format";
 import { getAssemblyJobs, getBuildables, getCastings, getCells, getLastTerms, getMetals } from "@/lib/shopfloor/queries";
 import { getShopWorkers } from "@/lib/shopfloor/workers";
+import { liveVersion } from "@/lib/shopfloor/live";
+import { LiveRefresh } from "@/components/work/LiveRefresh";
 
 export const dynamic = "force-dynamic";
 
 export default async function SectionsPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const { user } = await requirePagePermission("production.read");
+  const version = await liveVersion();
   const { tab } = await searchParams;
   const [castings, floor, terms, metals, makers, workers, jobs, products] = await Promise.all([
     getCastings(), getCells(), getLastTerms(), getMetals(), prisma.castingMaker.findMany({ where: { isActive: true }, orderBy: { name: "asc" }, select: { id: true, name: true } }), getShopWorkers(), getAssemblyJobs(), getBuildables(),
@@ -23,6 +26,7 @@ export default async function SectionsPage({ searchParams }: { searchParams: Pro
   const onFloor = castings.map((row) => ({ ...row, cells: floor.get(row.id) ?? [], makerIds: makers.filter((maker) => terms.has(`${maker.id}:${row.id}`)).map((maker) => maker.id) })).filter((row) => row.cells.some((cell) => cell.qty > 0));
   return (
     <div className="space-y-6">
+      <LiveRefresh version={version} />
       <PageHeader title="Sections" description="When work is done, press the button. The pieces move to the next place." />
       <SectionBoard key={tab} tab={tab} castings={onFloor} makers={makers} metals={metals} workers={workers} today={today} canWrite={canWrite}
         inAssembly={jobs.reduce((sum, job) => sum + job.qty, 0)} assembly={<AssemblyWork jobs={jobs} products={products} workers={workers} today={today} canWrite={canWrite} />}

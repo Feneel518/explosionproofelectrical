@@ -1,13 +1,13 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
 import { closestCenter, DndContext, DragOverlay, MeasuringStrategy, MouseSensor, pointerWithin, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type CollisionDetection, type DragEndEvent } from "@dnd-kit/core";
 import { Boxes, PackageCheck, Plus, Wrench, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion, MotionConfig } from "motion/react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import { useLive } from "@/components/work/LiveRefresh";
 import { moveWorkAction } from "@/lib/actions/dashboard/manufacturing/shop/shopActions";
 import { fmt } from "@/lib/shopfloor/format";
 import type { AssemblyJob, Buildable } from "@/lib/shopfloor/queries";
@@ -39,8 +39,8 @@ const collision: CollisionDetection = (args) => {
   return job ? [job] : hits.length ? hits : closestCenter(args);
 };
 
-export function Board({ castings, jobs, products, ...shared }: { castings: FloorCasting[]; jobs: AssemblyJob[]; products: Buildable[] } & Shared) {
-  const { run } = useShopAction();
+export function Board({ version, castings, jobs, products, ...shared }: { version: string; castings: FloorCasting[]; jobs: AssemblyJob[]; products: Buildable[] } & Shared) {
+  const { pending, run } = useShopAction();
   const [floor, change] = React.useOptimistic(castings, (rows, { id, from, to, qty }: Change) => rows.map((row) => (row.id === id ? { ...row, cells: moveCells(row.cells, from, to, qty) } : row)));
   const [dragging, setDragging] = React.useState<Picked | null>(null);
   const [sheet, setSheet] = React.useState<Sheet | null>(null);
@@ -50,13 +50,8 @@ export function Board({ castings, jobs, products, ...shared }: { castings: Floor
   const { query, setQuery, found } = useSearch(floor, (row) => row.search);
   const sensors = useSensors(useSensor(MouseSensor, { activationConstraint: { distance: 6 } }), useSensor(TouchSensor, { activationConstraint: { delay: 180, tolerance: 8 } }));
 
-  // Several people use the board, so catch up when this tab is opened again.
-  const router = useRouter();
-  React.useEffect(() => {
-    const refresh = () => { if (document.visibilityState === "visible") router.refresh(); };
-    document.addEventListener("visibilitychange", refresh);
-    return () => document.removeEventListener("visibilitychange", refresh);
-  }, [router]);
+  // Several people move castings at once, so the board follows them, but never while a card is being dragged or saved.
+  useLive(version, dragging != null || pending);
 
   const go = (next: Sheet) => { setSheet(next); setOpen(true); };
   const close = () => setOpen(false);

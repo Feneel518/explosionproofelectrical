@@ -12,6 +12,8 @@ import { entryInclude } from "@/lib/shopfloor/book";
 import { fmt, fmtKg, istToday } from "@/lib/shopfloor/format";
 import { getAssemblyJobs, getBuildables, getFloor, getMakerBalances, getMetals } from "@/lib/shopfloor/queries";
 import { canMake, kg, WORK_PLACES, type Place } from "@/lib/shopfloor/rules";
+import { liveVersion } from "@/lib/shopfloor/live";
+import { LiveRefresh } from "@/components/work/LiveRefresh";
 
 export const dynamic = "force-dynamic";
 
@@ -19,6 +21,7 @@ const BASE = "/dashboard/manufacturing";
 
 export default async function ManufacturingPage() {
   const { user } = await requirePagePermission("production.read");
+  const version = await liveVersion();
   const [metals, balances, makers, floor, products, entries, jobs] = await Promise.all([
     getMetals(), getMakerBalances(), prisma.castingMaker.findMany({ where: { isActive: true }, orderBy: { name: "asc" }, select: { id: true, name: true, kind: true } }),
     getFloor(), getBuildables(), prisma.shopEntry.findMany({ orderBy: [{ date: "desc" }, { createdAt: "desc" }], take: 5, include: entryInclude }), getAssemblyJobs(),
@@ -33,6 +36,7 @@ export default async function ManufacturingPage() {
 
   return (
     <div className="space-y-6">
+      <LiveRefresh version={version} />
       <PageHeader title="Manufacturing" description="Where your material is right now, from metal to finished product.">
         <Button asChild variant="outline"><Link href={`${BASE}/board`}><Columns3 />Open board</Link></Button>
         {canWrite && makers.length > 0 && <>

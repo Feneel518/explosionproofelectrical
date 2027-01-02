@@ -5,17 +5,18 @@ import { istToday } from "./format";
 import { dayOf, groupDays, monthRange, type WorkerHistory } from "./history";
 import { hindiName, toHindi } from "./hindiName";
 import { getAssemblyJobs, getBuildables, getCells } from "./queries";
-import { canMake, cellsFor, doneAt, REJECT_WAITING, sendOptions, STEPS, type Section, type Step } from "./rules";
+import { canMake, pilesFor, REJECT_WAITING, sendOptions, STEPS, type Section, type Step } from "./rules";
+import { withOrder } from "./workOrder";
 
 /**
  * One thing a worker can report. `mine` was sent to the section, the rest is lying ready and can be picked up.
- * `max` is the most that can be entered; null when nothing limits it.
+ * `max` is the most that can be entered; null when nothing limits it. `done` is the work already on the pieces, `first` what should be done before.
  */
-export type WorkItem = { key: string; name: string; hindi: string; photoUrl: string | null; search: string; mine: boolean; qty: number | null; max: number | null; missing: Short[] };
+export type WorkItem = { key: string; name: string; hindi: string; photoUrl: string | null; search: string; mine: boolean; qty: number | null; max: number | null; missing: Short[]; done: Step[]; first: Step[] };
 /** A part an assembly still needs. */
 export type Short = { id: string; name: string; photoUrl: string | null };
 
-/** Castings with the most work already done come first: they are the likely next ones. */
+/** Pieces with the most work already done come first: they are the likely next ones. Pieces that should go to another section before are last. */
 async function stepItems(step: Step): Promise<WorkItem[]> {
   const cells = await getCells();
   const castings = await prisma.castingMaster.findMany({
@@ -23,13 +24,10 @@ async function stepItems(step: Step): Promise<WorkItem[]> {
     select: { id: true, castingItemName: true, description: true, castingCode: true, photoUrl: true, needsMachining: true, needsDrilling: true, needsPainting: true },
   });
   return castings.flatMap((casting) => {
-    const rows = cellsFor(step, casting, cells.get(casting.id) ?? []);
-    const max = rows.reduce((sum, row) => sum + row.qty, 0);
-    if (!max) return [];
-    const mine = rows.reduce((sum, row) => sum + (row.mine ? row.qty : 0), 0);
-    const hindi = hindiName(casting);
-    return [{ done: doneAt(rows[0].place).length, item: { key: casting.id, name: casting.castingItemName, hindi, photoUrl: casting.photoUrl, search: `${casting.castingItemName} ${hindi} ${casting.castingCode ?? ""}`, mine: mine > 0, qty: mine || max, max, missing: [] } satisfies WorkItem }];
-  }).sort((a, b) => b.done - a.done).map((row) => row.item);
+    const hindi = hindiName(casting), { castingItemName: name, photoUrl } = casting;
+    return pilesFor(step, withOrder(casting), cells.get(casting.id) ?? []).map(({ place, ...pile }): WorkItem => (
+      { key: `${casting.id}:${place}:${pile.mine ? "mine" : "more"}`, name, hindi, photoUrl, search: `${name} ${hindi} ${casting.castingCode ?? ""}`, missing: [], ...pile }));
+  }).sort((a, b) => Number(a.first.length > 0) - Number(b.first.length > 0) || b.done.length - a.done.length);
 }
 
 async function assemblyItems(): Promise<WorkItem[]> {
@@ -39,10 +37,10 @@ async function assemblyItems(): Promise<WorkItem[]> {
   const partName = ({ id, name }: { id: string; name: string }) => { const casting = castings.find((row) => row.id === id), hindi = casting ? hindiName(casting) : toHindi(name); return hindi === name ? name : `${hindi} (${name})`; };
   const named = (title: string) => { const hindi = toHindi(title); return { name: title, hindi, search: `${title} ${hindi}` }; };
   return [
-    ...jobs.map((job): WorkItem => ({ key: `job:${job.variantId}`, ...named(job.title), photoUrl: job.photoUrl, mine: true, qty: job.qty, max: job.canFinish, missing: job.canFinish < job.qty ? job.missing.map(({ id, name }) => ({ id, name: partName({ id, name }), photoUrl: job.parts.find((part) => part.id === id)?.photoUrl ?? null })) : [] })),
+    ...jobs.map((job): WorkItem => ({ key: `job:${job.variantId}`, ...named(job.title), photoUrl: job.photoUrl, mine: true, qty: job.qty, max: job.canFinish, missing: job.canFinish < job.qty ? job.missing.map(({ id, name }) => ({ id, name: partName({ id, name }), photoUrl: job.parts.find((part) => part.id === id)?.photoUrl ?? null })) : [], done: [], first: [] })),
     ...products.flatMap((product): WorkItem[] => {
       const max = canMake(product.parts);
-      return max === 0 ? [] : [{ key: `new:${product.variantId}`, ...named(product.title), photoUrl: product.photoUrl, mine: false, qty: max, max, missing: [] }];
+      return max === 0 ? [] : [{ key: `new:${product.variantId}`, ...named(product.title), photoUrl: product.photoUrl, mine: false, qty: max, max, missing: [], done: [], first: [] }];
     }),
   ];
 }
@@ -80,7 +78,7 @@ export async function getDoneToday({ id: workerId, section }: { id: string; sect
     return {
       id, time: createdAt.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }), ...about(entry), qty: pieces(entry),
       bad: rejected ? moves[0]?.reason ?? "" : null, decided: rejected && entry.notes !== REJECT_WAITING,
-      next: casting && !rejected && section !== "ASSEMBLY" ? sendOptions(moves.map((move) => ({ place: move.toPlace, qty: Number(move.qty) })), section, casting) : [],
+      next: casting && !rejected && section !== "ASSEMBLY" ? sendOptions(moves.map((move) => ({ place: move.toPlace, qty: Number(move.qty) })), section, withOrder(casting)) : [],
       sentTo: moves.find((move) => move.toWork && move.toWork !== section)?.toWork ?? null,
     };
   });

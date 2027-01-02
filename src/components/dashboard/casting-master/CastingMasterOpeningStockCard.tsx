@@ -1,6 +1,7 @@
 ﻿"use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useRouter } from "nextjs-toploader/app";
 import { toast } from "sonner";
 
@@ -122,6 +123,10 @@ export default function CastingMasterOpeningStockCard({
         <h2 className="text-lg font-semibold">Opening Stock</h2>
         <p className="text-sm text-muted-foreground">
           Set opening stock for {itemName}. Current on-hand: {currentOnHand}
+        </p>
+        <p className="mt-2 text-sm text-[#ffd09b]">
+          Only for castings with all work done. They go to Ready to assemble, so machining, drilling and painting workers do not see them. For castings that still need work, use{" "}
+          <Link href="/dashboard/manufacturing/castings/count" className="underline">Count castings</Link>.
         </p>
       </div>
 

@@ -3,6 +3,7 @@
 import { requirePermission } from "@/lib/check/permissions";
 import { getUntrackedStockIds } from "@/lib/helpers/inventory/stockTracking";
 import { withHindi } from "@/lib/shopfloor/hindiName";
+import { withMachiningLast } from "@/lib/shopfloor/workOrder";
 import { checkAvailable, leaveAssembly, neededParts, num, piecesAt, postStock, runShop, save, startCounting, takeParts, text, undoEntry, type EntryInfo, type Move, type ShopResult as Result, type Tx, type User } from "@/lib/shopfloor/ledger";
 import { getCells, getInAssembly, getLastTerms, getMakerBalances } from "@/lib/shopfloor/queries";
 import { afterJalan, castingAmount, COUNT_MANY_MAX, COUNT_PLACES, doneAt, goingOn, kg, money, neededSteps, nextPlace, placeFor, placeWith, REJECT_DECIDED, REJECT_WAITING, shareOut, stepNames, STEPS, stepsAt, type CastingTerms, type MakerKind, type Place, type RateBasis, type Step } from "@/lib/shopfloor/rules";
@@ -440,13 +441,13 @@ export async function saveMetalAction(input: { rawMaterialId: string; jalanPerce
   });
 }
 
-export async function saveCastingSetupAction(input: { castingMasterId: string; needsMachining: boolean; needsDrilling: boolean; needsPainting: boolean; standardWeightKg: number | null; photoUrl: string | null; hindi: string }): Promise<ShopResult> {
+export async function saveCastingSetupAction(input: { castingMasterId: string; needsMachining: boolean; needsDrilling: boolean; needsPainting: boolean; machiningLast: boolean; standardWeightKg: number | null; photoUrl: string | null; hindi: string }): Promise<ShopResult> {
   return run(async (tx, user) => {
     const casting = await activeCasting(tx, input.castingMasterId);
     const photoUrl = text(input.photoUrl, 500);
     if (photoUrl && !photoUrl.startsWith("https://")) throw new Error("Upload the photo again.");
     await tx.castingMaster.update({ where: { id: casting.id }, data: {
-      needsMachining: Boolean(input.needsMachining), needsDrilling: Boolean(input.needsDrilling), needsPainting: Boolean(input.needsPainting), photoUrl, description: withHindi(casting, text(input.hindi, 120) ?? ""),
+      needsMachining: Boolean(input.needsMachining), needsDrilling: Boolean(input.needsDrilling), needsPainting: Boolean(input.needsPainting), photoUrl, description: withMachiningLast(withHindi(casting, text(input.hindi, 120) ?? ""), Boolean(input.machiningLast && input.needsMachining)),
       standardWeightKg: input.standardWeightKg == null ? null : weight(input.standardWeightKg, "the usual weight"), updatedById: user.id,
     } });
     return { message: `${casting.castingItemName} saved.` };

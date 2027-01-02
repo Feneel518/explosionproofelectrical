@@ -11,10 +11,10 @@ export function BackButton({ back, disabled }: { back: () => void; disabled?: bo
 }
 
 /** Back, the name, and the large photo. */
-export function ItemTop({ of, back, disabled }: { of: { name: string; hindi: string; photoUrl: string | null }; back: () => void; disabled?: boolean }) {
+export function ItemTop({ of, back, disabled, children }: { of: { name: string; hindi: string; photoUrl: string | null }; back: () => void; disabled?: boolean; children?: React.ReactNode }) {
   return (
     <div className="flex items-start gap-3">
-      <div className="min-w-0 flex-1 space-y-2"><BackButton back={back} disabled={disabled} /><h1><Name of={of} className="text-lg font-bold" /></h1></div>
+      <div className="min-w-0 flex-1 space-y-2"><BackButton back={back} disabled={disabled} /><h1><Name of={of} className="text-lg font-bold" /></h1>{children}</div>
       <Photo of={of} />
     </div>
   );
@@ -32,7 +32,7 @@ export function NumberBox({ typed, max }: { typed: string; max: number | null })
 }
 
 export function NumberPad({ typed, setTyped, disabled }: { typed: string; setTyped: React.Dispatch<React.SetStateAction<string>>; disabled?: boolean }) {
-  const key = "min-h-13 flex-1 rounded-xl border border-black/10 bg-white text-2xl font-bold tabular-nums shadow-sm disabled:opacity-40";
+  const key = "min-h-13 flex-1 [@media(max-height:639px)]:min-h-11 rounded-xl border border-black/10 bg-white text-2xl font-bold tabular-nums shadow-sm disabled:opacity-40";
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
       {[["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"], ["", "0", "x"]].map((row) => (

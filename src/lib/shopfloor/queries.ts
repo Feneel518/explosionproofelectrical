@@ -4,6 +4,7 @@ import { catalogItemTitle } from "@/lib/products/catalogNames";
 import { getTrackingMode } from "@/lib/helpers/inventory/stockTracking";
 import { prisma } from "@/lib/prisma/db";
 import { hindiName } from "./hindiName";
+import { isMachiningLast } from "./workOrder";
 import { canFinish, FLOOR_PLACES, kg, WORK_PLACES, type Cell, type HeldPart, type Place } from "./rules";
 
 type Db = Prisma.TransactionClient | typeof prisma;
@@ -93,7 +94,7 @@ export async function getMakerBalances(db: Db = prisma) {
 
 export type CastingInfo = {
   id: string; name: string; hindi: string; photoUrl: string | null; standardWeightKg: number | null; usualWeightKg: number | null;
-  needsMachining: boolean; needsDrilling: boolean; needsPainting: boolean;
+  needsMachining: boolean; needsDrilling: boolean; needsPainting: boolean; machiningLast: boolean;
   /** Products with this casting in their parts list. */
   usedIn: string[];
   /** What a search looks in: name in both languages, code, drawing number and products. */
@@ -128,7 +129,7 @@ export async function getCastings(): Promise<CastingInfo[]> {
     const standard = standardWeightKg == null || Number(standardWeightKg) <= 0 ? null : Number(standardWeightKg);
     const usedIn = [...new Set(bomItems.map(({ bom: { variant } }) => catalogItemTitle(variant.product, variant)))].sort();
     const hindi = hindiName({ castingItemName, description });
-    return { ...row, usedIn, hindi, search: [castingItemName, hindi, castingCode, drawingNumber, ...usedIn].filter(Boolean).join(" "), name: castingItemName, standardWeightKg: standard, usualWeightKg: standard ?? history.get(row.id)?.at(-1)?.perPiece ?? null };
+    return { ...row, machiningLast: isMachiningLast(description), usedIn, hindi, search: [castingItemName, hindi, castingCode, drawingNumber, ...usedIn].filter(Boolean).join(" "), name: castingItemName, standardWeightKg: standard, usualWeightKg: standard ?? history.get(row.id)?.at(-1)?.perPiece ?? null };
   });
 }
 

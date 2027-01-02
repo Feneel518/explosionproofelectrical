@@ -2,9 +2,10 @@
 
 import { checkAvailable, leaveAssembly, neededParts, runShop, save, takeParts, undoEntry, type Move, type ShopResult, type Tx, type User } from "@/lib/shopfloor/ledger";
 import { getCells } from "@/lib/shopfloor/queries";
-import { cellsFor, FLOOR_PLACES, nextPlace, REJECT_REASONS, REJECT_WAITING, sendOptions, STEPS, stepsAt, takeFrom, type Step } from "@/lib/shopfloor/rules";
+import { FLOOR_PLACES, nextPlace, pileCells, REJECT_REASONS, REJECT_WAITING, sendOptions, STEPS, stepsAt, takeFrom, type PileOf, type Step } from "@/lib/shopfloor/rules";
 import { getWorker, type ShopWorker } from "@/lib/shopfloor/workerAccess";
 import { ownToday } from "@/lib/shopfloor/workerWork";
+import { withOrder } from "@/lib/shopfloor/workOrder";
 
 // Messages are shown on the workers' phones, so they are in Hindi and English.
 const SIGNED_OUT = "ऑफिस से नया लिंक लो। / Ask the office for a new link.";
@@ -21,11 +22,18 @@ async function asWorker(work: (tx: Tx, user: User, worker: ShopWorker) => Promis
 
 type Info = { id: string; workerName: string };
 
-async function finishStep(tx: Tx, user: User, info: Info, step: Step, castingMasterId: string, qty: number) {
-  const casting = await tx.castingMaster.findUnique({ where: { id: castingMasterId } });
-  if (!casting || casting.deletedAt || casting.status !== "ACTIVE") throw new Error(WRONG);
-  const cells = cellsFor(step, casting, (await getCells(tx, casting.id)).get(casting.id) ?? []);
-  const have = cells.reduce((sum, cell) => sum + cell.qty, 0);
+/** The pile an item on the phone stands for: "casting:place:mine". A phone that was open before piles were listed sends only the casting. */
+async function findPile(tx: Tx, step: Step, key: string) {
+  const [id, at, whose] = key.split(":"), place = FLOOR_PLACES.find((row) => row === at);
+  const row = await tx.castingMaster.findUnique({ where: { id } });
+  if (!row || row.deletedAt || row.status !== "ACTIVE" || (at !== undefined && (!place || (whose !== "mine" && whose !== "more")))) throw new Error(WRONG);
+  const casting = withOrder(row), pile: PileOf | undefined = place && { place, mine: whose === "mine" };
+  const cells = pileCells(step, casting, (await getCells(tx, id)).get(id) ?? [], pile);
+  return { casting, cells, have: cells.reduce((sum, cell) => sum + cell.qty, 0) };
+}
+
+async function finishStep(tx: Tx, user: User, info: Info, step: Step, key: string, qty: number) {
+  const { casting, cells, have } = await findPile(tx, step, key);
   if (qty > have) throw new Error(`अब सिर्फ ${have} बचे हैं। / Only ${have} left now.`);
   const moves = takeFrom(cells, qty).map((cell) => {
     const toPlace = nextPlace(cell.place, step, casting);
@@ -45,7 +53,7 @@ export async function reportDoneAction({ id, key, qty }: { id: string; key: stri
     if (sent) {
       const casting = sent.moves[0]?.castingMaster;
       return { message: String(sent.qty ?? sent.moves.reduce((sum, move) => sum + Number(move.qty), 0)), entryId: id,
-        next: casting && worker.section !== "ASSEMBLY" ? sendOptions(sent.moves.map((move) => ({ place: move.toPlace, qty: Number(move.qty) })), worker.section, casting) : [] };
+        next: casting && worker.section !== "ASSEMBLY" ? sendOptions(sent.moves.map((move) => ({ place: move.toPlace, qty: Number(move.qty) })), worker.section, withOrder(casting)) : [] };
     }
     const info = { id, workerName: worker.name };
     if (worker.section !== "ASSEMBLY") return finishStep(tx, user, info, worker.section, key, qty);
@@ -78,10 +86,7 @@ export async function reportBadAction({ id, key, part, qty, reason }: { id: stri
       name = type === "C" ? (await tx.castingMaster.findUniqueOrThrow({ where: { id: partId } })).castingItemName : (await tx.rawMaterial.findUniqueOrThrow({ where: { id: partId } })).companyItemName;
       moves = [{ ...item, fromPlace: "STOCK", qty, reason }];
     } else {
-      const casting = await tx.castingMaster.findUnique({ where: { id: key } });
-      if (!casting || casting.deletedAt || casting.status !== "ACTIVE") throw new Error(WRONG);
-      const cells = cellsFor(worker.section, casting, (await getCells(tx, casting.id)).get(casting.id) ?? []);
-      const have = cells.reduce((sum, cell) => sum + cell.qty, 0);
+      const { casting, cells, have } = await findPile(tx, worker.section, key);
       if (qty > have) throw onlyLeft(have);
       name = casting.castingItemName;
       moves = takeFrom(cells, qty).map((cell) => ({ castingMasterId: casting.id, fromPlace: cell.place, fromWork: cell.work, qty: cell.qty, reason }));

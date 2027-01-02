@@ -165,6 +165,47 @@ test('finished pieces can be sent only where they still have work', () => {
   assert.deepEqual(sendOptions([{ place: 'STOCK', qty: 30 }], 'PAINTING', all), []);
 });
 
+test('pieces that wait are listed even when the worker already has some of the same casting', () => {
+  const { pilesFor, pileCells } = load('src/lib/shopfloor/rules');
+  const cells = [{ place: 'NEW', work: 'MACHINING', qty: 20 }, { place: 'NEW', work: null, qty: 30 }, { place: 'DRILLED_PAINTED', work: 'PAINTING', qty: 12 }, { place: 'NEW', work: 'DRILLING', qty: 7 }];
+  assert.deepEqual(pilesFor('MACHINING', all, cells), [
+    { place: 'NEW', mine: true, qty: 20, max: 50, done: [], first: [] },
+    { place: 'DRILLED_PAINTED', mine: false, qty: 12, max: 12, done: ['DRILLING', 'PAINTING'], first: [] },
+    { place: 'NEW', mine: false, qty: 30, max: 30, done: [], first: [] },
+  ]);
+  const taken = (pile, qty) => takeFrom(pileCells('MACHINING', all, cells, pile), qty).map((cell) => [cell.place, cell.work, cell.qty]);
+  // Reporting new pieces never uses up the drilled and painted ones, or the ones sent to this worker.
+  assert.deepEqual(taken({ place: 'NEW', mine: false }, 30), [['NEW', null, 30]]);
+  assert.deepEqual(taken({ place: 'NEW', mine: true }, 25), [['NEW', 'MACHINING', 20], ['NEW', null, 5]]);
+  assert.deepEqual(taken({ place: 'DRILLED_PAINTED', mine: false }, 12), [['DRILLED_PAINTED', 'PAINTING', 12]]);
+});
+
+test('a casting machined last is drilled and painted first, but can still be entered in any order', () => {
+  const { neededSteps, pilesFor, sendOptions } = load('src/lib/shopfloor/rules');
+  const last = { ...all, machiningLast: true };
+  assert.deepEqual(neededSteps(last), ['DRILLING', 'PAINTING', 'MACHINING']);
+  const first = (place) => pilesFor('MACHINING', last, [{ place, work: null, qty: 5 }])[0].first;
+  assert.deepEqual([first('NEW'), first('DRILLED'), first('DRILLED_PAINTED')], [['DRILLING', 'PAINTING'], ['PAINTING'], []]);
+  assert.deepEqual(pilesFor('DRILLING', last, [{ place: 'NEW', work: null, qty: 5 }])[0].first, []);
+  assert.deepEqual(sendOptions([{ place: 'DRILLED', qty: 5 }], 'DRILLING', last).map((row) => row.to), ['PAINTING', 'MACHINING']);
+  assert.equal(nextPlace('NEW', 'MACHINING', last), 'MACHINED');
+  assert.equal(nextPlace('DRILLED_PAINTED', 'MACHINING', last), 'STOCK');
+});
+
+test('the order of work is kept next to the description and the Hindi name', () => {
+  const { isMachiningLast, withMachiningLast } = load('src/lib/shopfloor/workOrder');
+  const { hindiName, withHindi } = load('src/lib/shopfloor/hindiName');
+  const casting = { castingItemName: 'Control Body', description: 'Use new pattern' };
+  const description = withMachiningLast(withHindi(casting, 'डब्बा'), true);
+  assert.equal(description, 'Use new pattern\nHindi name: डब्बा\nWork order: machining last');
+  assert.equal(isMachiningLast(description), true);
+  assert.equal(hindiName({ ...casting, description }), 'डब्बा');
+  assert.equal(withMachiningLast(withHindi({ ...casting, description }, 'डब्बा'), true), 'Use new pattern\nHindi name: डब्बा\nWork order: machining last');
+  assert.equal(withMachiningLast(description, false), 'Use new pattern\nHindi name: डब्बा');
+  assert.equal(withMachiningLast(null, false), null);
+  assert.equal(isMachiningLast(null), false);
+});
+
 test('castings get a Hindi name by themselves, and the office can type another', () => {
   const { hindiName, toHindi, withHindi } = load('src/lib/shopfloor/hindiName');
   assert.equal(toHindi('Small Flood Light Body'), 'स्मॉल फ्लड लाइट बॉडी');

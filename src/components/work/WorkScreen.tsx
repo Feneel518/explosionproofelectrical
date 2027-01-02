@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useSearchParams } from "next/navigation";
-import { ArrowRight, CalendarDays, Check, ClipboardList, Hammer, Package, Search, ThumbsDown, Undo2 } from "lucide-react";
+import { ArrowRight, CalendarDays, Check, ClipboardList, Clock, Hammer, Package, Search, ThumbsDown, Undo2 } from "lucide-react";
 
 import { reportDoneAction, sendOnAction, takeBackAction } from "@/lib/actions/work/workActions";
 import type { Section, Step } from "@/lib/shopfloor/rules";
@@ -75,12 +75,24 @@ function ItemButton({ item, pick }: { item: WorkItem; pick: (item: WorkItem) => 
         <Picture name={item.name} photoUrl={item.photoUrl} />
         <span className="min-w-0 flex-1 space-y-2">
           <Name of={item} className="text-xl font-semibold" />
+          <WorkTags item={item} />
           {item.qty != null && <span className="flex items-baseline gap-2"><span className="text-4xl leading-none font-bold tabular-nums">{item.qty}</span><span className="text-base font-medium text-[#4b5563]"><span lang="hi">पीस</span> / pcs</span></span>}
         </span>
       </span>
       <PartsShort parts={item.missing} />
     </button>
   );
+}
+
+/** What is already done on these pieces, and what should be done before this section. `short` leaves out the English on small phones. */
+function WorkTags({ item: { done, first }, short }: { item: WorkItem; short?: boolean }) {
+  const tag = (steps: Step[], look: string, Icon: typeof Check, [hindi, english]: [(names: string) => string, (names: string) => string]) => steps.length > 0 && (
+    <span className={cn("flex w-fit items-center gap-1.5 rounded-lg px-2 py-1 text-sm leading-snug font-bold", look)}>
+      <Icon className="size-4 shrink-0" strokeWidth={3} aria-hidden="true" />
+      <span><span lang="hi" className="block">{hindi(steps.map((step) => SECTION_WORDS[step][0]).join(", "))}</span><span className={cn("block text-xs font-semibold", short && "[@media(max-height:639px)]:hidden")}>{english(steps.map((step) => SECTION_WORDS[step][1]).join(", "))}</span></span>
+    </span>
+  );
+  return <>{tag(done, "bg-[#dcfce7] text-[#14532d]", Check, [(names) => `${names} हो गई`, (names) => `${names} done`])}{tag(first, "bg-[#fef3c7] text-[#78350f]", Clock, [(names) => `पहले ${names}`, (names) => `${names} first`])}</>;
 }
 
 function PartsShort({ parts }: { parts: Short[] }) {
@@ -131,7 +143,7 @@ function Report({ item, gone, today, section, close }: { item: WorkItem; gone: b
   if (done) return <Saved id={id} qty={done.qty} next={done.next} item={item} section={section} close={close} />;
   return (
     <div className="mx-auto flex min-h-dvh max-w-xl flex-col gap-2.5 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-      <ItemTop of={item} back={close} disabled={pending} />
+      <ItemTop of={item} back={close} disabled={pending}><WorkTags item={item} short /></ItemTop>
       <div className="flex items-stretch gap-3">
         <NumberBox typed={typed} max={max} />
         {all != null && all > 0 && <button type="button" disabled={pending} onClick={() => setTyped(String(all))} className={cn(PRESS, "min-w-24 rounded-2xl border-2 border-[#111827] bg-white px-3 py-2 text-center")}><span className="block text-2xl font-bold tabular-nums">{all}</span><Both words={["सब", "All"]} className="text-base font-bold" small="text-xs" /></button>}

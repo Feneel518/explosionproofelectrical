@@ -20,11 +20,12 @@ export function CastingSetupDialog({ casting, ...opener }: { casting: CastingInf
 function CastingSetupForm({ casting, close }: { casting: CastingInfo; close: () => void }) {
   const { pending, run } = useShopAction();
   const [needs, setNeeds] = React.useState({ needsMachining: casting.needsMachining, needsDrilling: casting.needsDrilling, needsPainting: casting.needsPainting });
+  const [machiningLast, setMachiningLast] = React.useState(casting.machiningLast);
   const [weight, setWeight] = React.useState(casting.standardWeightKg ? String(casting.standardWeightKg) : "");
   const [hindi, setHindi] = React.useState(casting.hindi);
   const [photoUrl, setPhotoUrl] = React.useState(casting.photoUrl);
   return (
-    <form className="space-y-5" onSubmit={(event) => { event.preventDefault(); run(() => saveCastingSetupAction({ castingMasterId: casting.id, ...needs, standardWeightKg: weight ? Number(weight) : null, photoUrl, hindi }), close); }}>
+    <form className="space-y-5" onSubmit={(event) => { event.preventDefault(); run(() => saveCastingSetupAction({ castingMasterId: casting.id, ...needs, machiningLast, standardWeightKg: weight ? Number(weight) : null, photoUrl, hindi }), close); }}>
       <FileUpload endpoint="productImage" kind="IMAGE" imageLimit={SHOP_PHOTO} label="Photo" hint="Made small by itself before it is saved. Workers see it large on their phones." value={photoUrl ? [{ kind: "IMAGE", url: photoUrl, title: casting.name }] : []} onChange={(files) => setPhotoUrl(files.at(-1)?.url ?? null)} />
       <label className="block space-y-2">
         <span className="text-sm font-medium">Hindi name</span>
@@ -37,6 +38,12 @@ function CastingSetupForm({ casting, close }: { casting: CastingInfo; close: () 
           <label key={key} className="flex min-h-12 items-center gap-3 rounded-lg border px-3"><input type="checkbox" className="size-5" checked={needs[key]} onChange={(event) => setNeeds((now) => ({ ...now, [key]: event.target.checked }))} />{label}</label>
         ))}
       </fieldset>
+      {needs.needsMachining && (needs.needsDrilling || needs.needsPainting) && (
+        <div className="space-y-2">
+          <Choice label="When is it machined?" value={machiningLast ? "last" : "first"} onChange={(value) => setMachiningLast(value === "last")} options={[{ value: "first", label: "First", sub: "The usual order" }, { value: "last", label: "Last", sub: "After its other work is done" }]} />
+          <p className="text-sm text-muted-foreground">Workers see what comes next. Work can still be entered in any order.</p>
+        </div>
+      )}
       <BigNumber label="Usual weight of one piece" decimals unit="kg" value={weight} onChange={setWeight} hint="Leave empty to compare with the last lot." />
       <SaveButton pending={pending}>Save</SaveButton>
     </form>
@@ -81,7 +88,7 @@ function UseInProducts({ part, close }: { part: { castingMasterId?: string; rawM
 
 export function CastingMenu({ casting, today }: { casting: CastingInfo; today: string }) {
   return <MoreMenu label={casting.name} items={[
-    { label: "Hindi name, photo, work and weight", icon: Pencil, dialog: (opener) => <CastingSetupDialog casting={casting} {...opener} /> },
+    { label: "Hindi name, photo, work order and weight", icon: Pencil, dialog: (opener) => <CastingSetupDialog casting={casting} {...opener} /> },
     { label: "Use in products", icon: Link2, dialog: (opener) => <UseInProductsDialog part={{ castingMasterId: casting.id, name: casting.name }} {...opener} /> },
     { label: "Count pieces", icon: Hash, dialog: (opener) => <OpeningPiecesDialog casting={casting} today={today} {...opener} /> },
   ]} />;

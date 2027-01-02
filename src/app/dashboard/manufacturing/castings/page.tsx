@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Hash, Plus } from "lucide-react";
+import { ArrowRight, Hash, Plus } from "lucide-react";
 
 import { CastingMenu } from "@/components/dashboard/manufacturing/shop/CastingSetup";
 import { Empty, PageHeader, Panel, Row } from "@/components/dashboard/manufacturing/shop/Layout";
@@ -26,6 +26,7 @@ export default async function CastingsPage() {
   ]);
   const canWrite = hasPermission(user, "production.write");
   const today = istToday();
+  const uncounted = castings.filter((row) => !floor.has(row.id)).length;
   const usedIn = Map.groupBy(uses, (row) => row.castingMasterId);
   return (
     <div className="space-y-6">
@@ -34,6 +35,11 @@ export default async function CastingsPage() {
         {canWrite && <Button asChild variant="outline"><Link href="/dashboard/manufacturing/castings/count"><Hash />Count many</Link></Button>}
         {hasPermission(user, "master.write") && <Button asChild><Link href="/dashboard/casting-masters/new"><Plus />New casting</Link></Button>}
       </PageHeader>
+      {canWrite && uncounted > 0 && (
+        <Link href="/dashboard/manufacturing/castings/count?new=1" className="flex min-h-14 items-center gap-3 rounded-xl border border-[#ffd09b]/40 bg-[#ffd09b]/10 px-5 py-3 hover:bg-[#ffd09b]/15 focus-visible:outline-2 focus-visible:outline-ring">
+          <Hash className="size-5 shrink-0 text-[#ffd09b]" aria-hidden="true" /><span className="flex-1"><span className="block font-medium">{uncounted === 1 ? "1 casting has" : `${uncounted} castings have`} no pieces entered yet</span><span className="block text-sm text-muted-foreground">Workers see a casting on their phones once its pieces are counted or received.</span></span><ArrowRight className="size-5 shrink-0" aria-hidden="true" />
+        </Link>
+      )}
       <Panel>
         {castings.length ? <SearchList label="Search casting or product" items={castings.map((casting) => {
           const pieces = floor.get(casting.id) ?? emptyFloor();
@@ -44,7 +50,7 @@ export default async function CastingsPage() {
           const products = usedIn.get(casting.id) ?? [];
           const pending = FLOOR_PLACES.reduce((sum, place) => sum + pieces[place], 0);
           return { id: casting.id, search: casting.search, row: (
-            <Row picture={<ItemPicture name={casting.name} photoUrl={casting.photoUrl} />} title={<>{casting.name}{casting.hindi !== casting.name && <span lang="hi" className="block text-sm font-normal text-foreground/80">{casting.hindi}</span>}</>} note={`${fmt(pieces.STOCK)} ready to assemble${pending ? `, ${fmt(pending)} with work pending` : ""}${pieces.ASSEMBLY ? `, ${fmt(pieces.ASSEMBLY)} in assembly` : ""}`}
+            <Row picture={<ItemPicture name={casting.name} photoUrl={casting.photoUrl} />} title={<>{casting.name}{casting.hindi !== casting.name && <span lang="hi" className="block text-sm font-normal text-foreground/80">{casting.hindi}</span>}</>} note={!floor.has(casting.id) ? "No pieces entered yet" : `${fmt(pieces.STOCK)} ready to assemble${pending ? `, ${fmt(pending)} with work pending` : ""}${pieces.ASSEMBLY ? `, ${fmt(pieces.ASSEMBLY)} in assembly` : ""}`}
               figure={last ? `${fmt(last.perPiece)} kg` : "–"} figureNote={change && change.percent !== 0 ? <span className={change.alert ? "text-[#ffa6ad]" : undefined}>{Math.abs(change.percent)}% {change.percent > 0 ? "heavier" : "lighter"}</span> : "each, last lot"}
               actions={canWrite && <CastingMenu casting={casting} today={today} />}>
               <details className="mt-3 text-sm sm:pl-15">

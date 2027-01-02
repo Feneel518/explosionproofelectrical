@@ -13,7 +13,7 @@ import { Choice, ItemPicture, SearchBox, useSearch, useShopAction } from "./ui";
 
 export type CountRow = { id: string; name: string; photoUrl: string | null; search: string; usedIn: string[]; here: Partial<Record<Place, number>>; inSections: number };
 const PLACES: { value: Place; label: string; sub: string }[] = [
-  { value: "NEW", label: PLACE_LABEL.NEW, sub: "No work done yet" }, { value: "STOCK", label: PLACE_LABEL.STOCK, sub: "All work done" },
+  { value: "NEW", label: PLACE_LABEL.NEW, sub: "No work done yet" }, { value: "DRILLED_PAINTED", label: "Drilled and painted", sub: "Only machining left" }, { value: "STOCK", label: PLACE_LABEL.STOCK, sub: "All work done. Workers do not see these" },
 ];
 
 /** One box for every casting, so a whole shelf is counted in one go. Empty boxes are left alone. */
@@ -34,7 +34,7 @@ export function CountSheet({ castings, today }: { castings: CountRow[]; today: s
   };
   return (
     <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); if (typed.length && !tooMany) run(() => countManyAction({ date: today, place, rows: typed }), () => { setValues({}); router.refresh(); }); }}>
-      <div className="max-w-xl"><Choice label="Where are these pieces?" value={place} onChange={(value) => { if (!typed.length || window.confirm("The numbers you typed are not saved yet. Clear them?")) { setPlace(value); setValues({}); } }} options={PLACES} /></div>
+      <div className="max-w-3xl"><Choice columns="sm:grid-cols-3" label="What is done on these pieces?" value={place} onChange={(value) => { if (!typed.length || window.confirm("The numbers you typed are not saved yet. Clear them?")) { setPlace(value); setValues({}); } }} options={PLACES} /></div>
       <div className="sticky top-0 z-20 -mx-1 flex flex-wrap items-center gap-3 bg-background/95 px-1 py-3 backdrop-blur">
         <div className="min-w-0 flex-1 basis-56"><SearchBox label="Search casting or product" value={query} onChange={setQuery} /></div>
         <Button type="submit" className="h-11" disabled={pending || !typed.length || tooMany}>{pending ? "Saving…" : typed.length ? `Save ${typed.length} ${typed.length === 1 ? "count" : "counts"}` : "Save counts"}</Button>

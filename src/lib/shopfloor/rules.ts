@@ -4,7 +4,8 @@ export type Place = "NEW" | "MACHINED" | "DRILLED" | "PAINT" | "STOCK" | "ASSEMB
 export type Step = "MACHINING" | "DRILLING" | "PAINTING";
 /** What one worker does. Each worker sees and enters only this. */
 export type Section = Step | "ASSEMBLY";
-export type Needs = { needsMachining: boolean; needsDrilling: boolean; needsPainting: boolean };
+/** `machiningLast`: drilled and painted first. It only says what comes next; work can still be entered in any order. */
+export type Needs = { needsMachining: boolean; needsDrilling: boolean; needsPainting: boolean; machiningLast?: boolean };
 export type MakerKind = "FOUNDRY" | "DIE_HOLDER" | "VENDOR";
 export type RateBasis = "KG" | "PIECE";
 
@@ -66,7 +67,10 @@ export function stepNames(steps: Step[]) {
   return names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0] ?? "";
 }
 
-export const neededSteps = (needs: Needs): Step[] => STEPS.filter((step) => ({ MACHINING: needs.needsMachining, DRILLING: needs.needsDrilling, PAINTING: needs.needsPainting })[step]);
+/** The three steps in the order this casting usually goes through them. */
+const inOrder = (needs: Needs): Step[] => (needs.machiningLast ? ["DRILLING", "PAINTING", "MACHINING"] : STEPS);
+
+export const neededSteps = (needs: Needs): Step[] => inOrder(needs).filter((step) => ({ MACHINING: needs.needsMachining, DRILLING: needs.needsDrilling, PAINTING: needs.needsPainting })[step]);
 
 /** The place that says exactly what is done. Work a casting does not need counts as done; once nothing is left it is ready. */
 export function placeFor(needs: Needs, done: Done): Place {
@@ -81,7 +85,7 @@ export function placeFor(needs: Needs, done: Done): Place {
 
 /** Work still to do at a place, in any order. */
 export function stepsAt(place: Place, needs: Needs): Step[] {
-  const left = STEPS.filter((step) => !doneAt(place).includes(step));
+  const left = inOrder(needs).filter((step) => !doneAt(place).includes(step));
   const needed = left.filter((step) => neededSteps(needs).includes(step));
   // Work switched off after the pieces got here: what is left can still be entered, so they never get stuck.
   return needed.length ? needed : left;
@@ -111,9 +115,32 @@ export function cellsFor(step: Step, needs: Needs, cells: Cell[]): (Cell & { min
     .sort((a, b) => Number(b.mine) - Number(a.mine) || doneAt(b.place).length - doneAt(a.place).length);
 }
 
+/** Pieces of one casting that look the same to a worker: the same work is done, and they were either sent to the section or wait for anyone. */
+export type PileOf = { place: Place; mine: boolean };
+/**
+ * `max` is the most that can be entered. Pieces waiting with the same work done can be added to the ones sent. `done` is the work already on them,
+ * and `first` what this casting usually gets before this step.
+ */
+export type Pile = PileOf & { qty: number; max: number; done: Step[]; first: Step[] };
+
+/** The cells one pile is taken from, in the order they are used up. Without a pile, all of them. */
+export const pileCells = (step: Step, needs: Needs, cells: Cell[], pile?: PileOf) =>
+  cellsFor(step, needs, cells).filter((cell) => !pile || (cell.place === pile.place && (pile.mine || !cell.mine)));
+
+/** What a worker sees of one casting. Each pile is listed by itself, so drilled pieces are never mixed up with new ones. */
+export function pilesFor(step: Step, needs: Needs, cells: Cell[]): Pile[] {
+  const sum = (rows: Cell[]) => rows.reduce((all, row) => all + row.qty, 0);
+  const rows = cellsFor(step, needs, cells);
+  return [true, false].flatMap((mine) => [...new Set(rows.filter((row) => row.mine === mine).map((row) => row.place))].map((place) => ({
+    place, mine, qty: sum(rows.filter((row) => row.place === place && row.mine === mine)), max: sum(pileCells(step, needs, cells, { place, mine })),
+    done: neededSteps(needs).filter((row) => doneAt(place).includes(row)),
+    first: needs.machiningLast && step === "MACHINING" ? stepsAt(place, needs).filter((row) => row !== step) : [],
+  })));
+}
+
 /** Where pieces finished in a section can go next, with how many of them still need that work. */
 export function sendOptions(pieces: { place: Place | null; qty: number }[], step: Step, needs: Needs): { to: Step; qty: number }[] {
-  return STEPS.flatMap((to) => {
+  return inOrder(needs).flatMap((to) => {
     const qty = to === step ? 0 : pieces.reduce((sum, row) => sum + (row.place && FLOOR_PLACES.includes(row.place) && stepsAt(row.place, needs).includes(to) ? row.qty : 0), 0);
     return qty ? [{ to, qty }] : [];
   });

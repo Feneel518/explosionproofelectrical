@@ -111,10 +111,6 @@ const data: { navMain: NavigationGroup[] } = {
           url: "/dashboard/manufacturing/foundry",
         },
         {
-          title: "Sections",
-          url: "/dashboard/manufacturing/sections",
-        },
-        {
           title: "Assembly",
           url: "/dashboard/manufacturing/assembly",
         },

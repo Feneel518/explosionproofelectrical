@@ -138,7 +138,7 @@ export function AssembleForm({ product, done, initialQty, possible: most, worker
 
 export function DamagedPartDialog({ parts, today }: { parts: BuildPart[]; today: string }) {
   return (
-    <ActionDialog title="Damaged part" description="A bought part that broke or is unusable. For castings, use “Bad pieces” on the Sections page." trigger={<Button variant="outline"><ThumbsDown />Damaged part</Button>}>
+    <ActionDialog title="Damaged part" description="A bought part that broke or is unusable. For castings, open the card on the Board and press “Bad pieces”." trigger={<Button variant="outline"><ThumbsDown />Damaged part</Button>}>
       {(close) => <DamagedPartForm parts={parts} today={today} close={close} />}
     </ActionDialog>
   );

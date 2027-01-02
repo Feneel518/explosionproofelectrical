@@ -4,10 +4,9 @@ Everything is under **Manufacturing** in the menu. The Overview shows where all 
 
 | Page | Use it for |
 | --- | --- |
-| Board | Drag castings between stock, machining, drilling, painting and assembly |
+| Board | Drag castings between stock, machining, drilling, painting and assembly. Open a card for bad pieces and counting |
 | Metal godown | Ingot and scrap stock, jalan %, bill weight checks |
 | Foundry & die holders | Give metal, receive castings, metal balance, monthly bill |
-| Sections | Machining, drilling and painting done, bad pieces |
 | Assembly | What can be made, what is in assembly by product and wattage, short parts |
 | Castings | Photos, weight of each lot, products that share a casting |
 | Shop book | All entries |
@@ -39,12 +38,14 @@ Everything is under **Manufacturing** in the menu. The Overview shows where all 
 - **Hindi names** are filled in by themselves from the English name (`src/lib/shopfloor/hindiName.ts`). Words it does not know stay in English. Change one under **Castings → ⋯ → Hindi name**; it is kept as a `Hindi name:` line in the casting's description.
 - **Weight alert:** a lot more than 5% from the usual weight is marked.
 - **Inventory → Stock** lists every casting by place (machining and drilling, painting, in stock, in assembly) from the moment it is received. On Hand and Available below it count only pieces ready for assembly.
-- **Assembly** is by product and wattage. It is on the Assembly page and as the last tab in Sections. **Start** takes the ticked parts that are ready out of stock and shows the pieces as in assembly. It needs one casting for every piece; parts left unticked or still short are listed under the product. Add them from the Board as they get ready; whatever is still missing at the finish is taken from stock. **Finished** adds them to finished products, and can be entered in parts. **Put back** returns the parts, for example to make another wattage. **⋯ → Already assembled** does both steps at once.
-- **A part goes bad in assembly:** enter it as bad from stock (Sections → Stock → Bad pieces, or Damaged part), because its replacement comes from there.
+- **Assembly** is by product and wattage. It is on the Assembly page and in the Assembly column of the Board. **Start** takes the ticked parts that are ready out of stock and shows the pieces as in assembly. It needs one casting for every piece; parts left unticked or still short are listed under the product. Add them from the Board as they get ready; whatever is still missing at the finish is taken from stock. **Finished** adds them to finished products, and can be entered in parts. **Put back** returns the parts, for example to make another wattage. **⋯ → Already assembled** does both steps at once.
+- **A part goes bad in assembly:** enter it as bad from stock (Board → its card in Ready to assemble → Bad pieces, or Damaged part on the Assembly page), because its replacement comes from there.
 - **Invoice** takes finished products first. Then it finishes the ones in assembly. Parts are deducted only for pieces that were not entered in Assembly. An invoice is never refused for short parts; their stock goes below zero and needs a count.
 - A part on a parts list cannot be issued for internal use in **Material issues**, because it would be deducted twice.
 
 - **Limited stock counting** (Superadmin → Inventory tracking): a metal is counted once it is added in Metal godown, and a casting from its first shop entry. Other parts not being counted never hold up assembly and are not deducted.
+
+The Sections list is not in the menu, as the Board covers it. It still opens at `/dashboard/manufacturing/sections`.
 
 The older casting jobs, casting workers, material ledger and casting payroll are not in the menu. Open them from **Old records** at the bottom of **Foundry & die holders**. Use one system for each foundry man, because casting jobs feed payroll and this bill does not.
 

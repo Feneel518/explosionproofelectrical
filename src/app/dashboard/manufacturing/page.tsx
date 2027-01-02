@@ -58,9 +58,9 @@ export default async function ManufacturingPage() {
       <FlowStrip steps={[
         { href: `${BASE}/metal`, icon: Warehouse, label: "Metal godown", value: fmtKg(kg(sum(metals.map((row) => row.inStock)))), note: "Ingot and scrap" },
         { href: `${BASE}/foundry`, icon: Factory, label: "With foundry", value: fmtKg(kg(sum(makerOptions.map((row) => Math.max(0, row.balanceKg))))), note: "Castings still to come" },
-        { href: `${BASE}/sections`, icon: Drill, label: "Machining and drilling", value: at(...WORK_PLACES), note: "Pieces waiting" },
-        { href: `${BASE}/sections?tab=paint`, icon: PaintRoller, label: "Painting", value: at("PAINT"), note: "Pieces waiting" },
-        { href: `${BASE}/sections?tab=stock`, icon: Boxes, label: "Casting stock", value: at("STOCK"), note: "Ready for assembly" },
+        { href: `${BASE}/board`, icon: Drill, label: "Machining and drilling", value: at(...WORK_PLACES), note: "Pieces waiting" },
+        { href: `${BASE}/board`, icon: PaintRoller, label: "Painting", value: at("PAINT"), note: "Pieces waiting" },
+        { href: `${BASE}/board`, icon: Boxes, label: "Casting stock", value: at("STOCK"), note: "Ready for assembly" },
         { href: `${BASE}/assembly`, icon: Wrench, label: "In assembly", value: fmt(sum(jobs.map((row) => row.qty))), note: "Products being made" },
         { href: `${BASE}/assembly`, icon: PackageCheck, label: "Ready to sell", value: fmt(sum(products.map((row) => Math.max(0, row.finished)))), note: "Finished products" },
       ]} />
